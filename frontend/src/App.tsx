@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { ReactLenis, useLenis } from "lenis/react";
-import { KeyRound, Lock, Moon, RefreshCw, Route, Sun } from "lucide-react";
-import { ApiError, fetchEvals, fetchStats } from "./api";
+import { KeyRound, Lock, LogOut, Moon, RefreshCw, Route, Sun } from "lucide-react";
+import { ApiError, fetchAuthConfig, fetchEvals, fetchStats, type AuthPublicConfig } from "./api";
 import { EvalsTab } from "./components/EvalsTab";
 import { OverviewTab } from "./components/OverviewTab";
 import { PlaygroundTab } from "./components/PlaygroundTab";
@@ -37,16 +38,21 @@ function ScrollSync() {
 
 export default function App() {
   const rootRef = useRef<HTMLDivElement>(null);
+  const supabaseRef = useRef<SupabaseClient | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
-  const [gatewayKey, setGatewayKey] = useState<string>(() => {
+  const [authConfig, setAuthConfig] = useState<AuthPublicConfig | null>(null);
+  const [authToken, setAuthToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem(SESSION_STORAGE_KEY) || "";
     } catch {
       return "";
     }
   });
+  const [authMode, setAuthMode] = useState<"key" | "google">("key");
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [draftKey, setDraftKey] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [evals, setEvals] = useState<EvalsResponse | null>(null);
@@ -66,8 +72,17 @@ export default function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
 
-  const lockConsole = useCallback((message?: string) => {
-    setGatewayKey("");
+  const lockConsole = useCallback(async (message?: string) => {
+    if (supabaseRef.current) {
+      try {
+        await supabaseRef.current.auth.signOut();
+      } catch {
+        // ignore signOut errors
+      }
+    }
+    setAuthToken("");
+    setUserEmail(null);
+    setAuthMode("key");
     setStats(null);
     setEvals(null);
     setAuthError(message ?? null);
@@ -78,20 +93,61 @@ export default function App() {
     }
   }, []);
 
+  // Load runtime public auth config (Google OAuth enabled only when backend allowlist + anon key exist).
+  useEffect(() => {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void fetchAuthConfig().then(async (cfg) => {
+      if (!active) return;
+      setAuthConfig(cfg);
+      if (!cfg.google_auth_enabled || !cfg.supabase_url || !cfg.supabase_anon_key) return;
+
+      const sb = createClient(cfg.supabase_url, cfg.supabase_anon_key);
+      supabaseRef.current = sb;
+
+      const { data } = await sb.auth.getSession();
+      if (active && data.session?.access_token) {
+        setAuthMode("google");
+        setUserEmail(data.session.user.email ?? null);
+        setAuthToken(data.session.access_token);
+      }
+
+      const sub = sb.auth.onAuthStateChange((_event, session) => {
+        if (!active) return;
+        if (session?.access_token) {
+          setAuthMode("google");
+          setUserEmail(session.user.email ?? null);
+          setAuthToken(session.access_token);
+        }
+      });
+      unsubscribe = () => sub.data.subscription.unsubscribe();
+    });
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, []);
+
   const loadAll = useCallback(
-    async (key: string) => {
-      if (!key) return false;
+    async (token: string) => {
+      if (!token) return false;
       setLoading(true);
       setLoadError(null);
       try {
-        const [s, e] = await Promise.all([fetchStats(key), fetchEvals(key)]);
+        const [s, e] = await Promise.all([fetchStats(token), fetchEvals(token)]);
         setStats(s);
         setEvals(e);
         setAuthError(null);
         return true;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          lockConsole("Invalid gateway key. Check GATEWAY_KEY and try again.");
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          const msg =
+            err.status === 403
+              ? "This Google account is not in ALLOWED_EMAILS."
+              : "Invalid gateway key or expired session. Please sign in again.";
+          void lockConsole(msg);
           return false;
         }
         setLoadError(err instanceof Error ? err.message : "Failed to load dashboard data");
@@ -104,10 +160,10 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (gatewayKey) {
-      void loadAll(gatewayKey);
+    if (authToken) {
+      void loadAll(authToken);
     }
-  }, [gatewayKey, loadAll]);
+  }, [authToken, loadAll]);
 
   useGSAP(
     () => {
@@ -137,12 +193,26 @@ export default function App() {
       );
       return () => mm.revert();
     },
-    { scope: rootRef, dependencies: [tab, Boolean(stats), Boolean(gatewayKey)], revertOnUpdate: true },
+    { scope: rootRef, dependencies: [tab, Boolean(stats), Boolean(authToken)], revertOnUpdate: true },
   );
 
   function switchTab(next: Tab) {
     setTab(next);
     lenis?.scrollTo(0, { immediate: true });
+  }
+
+  async function handleGoogleSignIn() {
+    if (!supabaseRef.current) return;
+    setGoogleLoading(true);
+    setAuthError(null);
+    const { error } = await supabaseRef.current.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) {
+      setAuthError(error.message);
+      setGoogleLoading(false);
+    }
   }
 
   async function handleUnlock(e: React.FormEvent) {
@@ -152,7 +222,9 @@ export default function App() {
     setAuthError(null);
     const ok = await loadAll(trimmed);
     if (ok) {
-      setGatewayKey(trimmed);
+      setAuthMode("key");
+      setUserEmail(null);
+      setAuthToken(trimmed);
       setDraftKey("");
       try {
         sessionStorage.setItem(SESSION_STORAGE_KEY, trimmed);
@@ -166,7 +238,7 @@ export default function App() {
     <ReactLenis root options={{ autoRaf: true, respectReducedMotion: true, lerp: 0.1, allowNestedScroll: true }}>
       <ScrollSync />
       <div ref={rootRef}>
-        {!gatewayKey || (!stats && !loadError) ? (
+        {!authToken || (!stats && !loadError) ? (
           <div className="gate-wrap">
             <button
               type="button"
@@ -177,7 +249,7 @@ export default function App() {
               {theme === "light" ? <Moon size={13} /> : <Sun size={13} />}
               {theme === "light" ? "Dark" : "Light"}
             </button>
-            <form className="gate-card" data-reveal onSubmit={handleUnlock}>
+            <div className="gate-card" data-reveal>
               <div className="gate-eyebrow">LLM Gateway Console · Access</div>
               <div className="gate-brand">
                 <div className="brand-mark">
@@ -186,31 +258,56 @@ export default function App() {
                 <h1>Playbook Router</h1>
               </div>
               <p className="gate-sub">
-                Enter <span className="mono">GATEWAY_KEY</span> at runtime to read live routing metrics,
-                benchmark runs, and the chat playground.
+                {authConfig?.google_auth_enabled
+                  ? "Sign in with an authorized Google account, or use GATEWAY_KEY for API access."
+                  : "Enter GATEWAY_KEY at runtime to read live routing metrics, benchmark runs, and the chat playground."}
               </p>
-              <label className="field-label" htmlFor="gw-key-input">
-                Gateway Key
-              </label>
-              <input
-                id="gw-key-input"
-                type="password"
-                className="input mono"
-                value={draftKey}
-                onChange={(e) => setDraftKey(e.target.value)}
-                placeholder="Bearer token value"
-                autoComplete="off"
-              />
-              <button className="btn btn-primary btn-full" type="submit" disabled={loading || !draftKey.trim()}>
-                <KeyRound size={13} />
-                {loading ? "Verifying..." : "Unlock console"}
-              </button>
+
+              {authConfig?.google_auth_enabled && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-full"
+                    style={{ marginTop: 0 }}
+                    disabled={googleLoading || loading}
+                    onClick={() => void handleGoogleSignIn()}
+                  >
+                    {googleLoading ? "Redirecting to Google..." : "Continue with Google"}
+                  </button>
+                  <div className="gate-divider">or use gateway key</div>
+                </>
+              )}
+
+              <form onSubmit={handleUnlock}>
+                <label className="field-label" htmlFor="gw-key-input">
+                  Gateway Key
+                </label>
+                <input
+                  id="gw-key-input"
+                  name="gateway_key"
+                  type="password"
+                  className="input mono"
+                  value={draftKey}
+                  onChange={(e) => setDraftKey(e.target.value)}
+                  placeholder="Bearer token value"
+                  autoComplete="off"
+                />
+                <button
+                  className={`btn ${authConfig?.google_auth_enabled ? "" : "btn-primary"} btn-full`}
+                  type="submit"
+                  disabled={loading || !draftKey.trim()}
+                >
+                  <KeyRound size={13} />
+                  {loading ? "Verifying..." : "Unlock with key"}
+                </button>
+              </form>
+
               {authError && <div className="error-banner">{authError}</div>}
               <p className="gate-note">
-                Stored only in this tab&apos;s <span className="mono">sessionStorage</span>. Never bundled
-                into frontend code.
+                Keys stay only in this tab&apos;s <span className="mono">sessionStorage</span>. Google OAuth
+                access is restricted to <span className="mono">ALLOWED_EMAILS</span> on the backend.
               </p>
-            </form>
+            </div>
           </div>
         ) : (
           <div className={`shell ${tab === "playground" ? "shell-chat" : ""}`}>
@@ -245,6 +342,11 @@ export default function App() {
               </nav>
 
               <div className="topbar-actions">
+                {userEmail && (
+                  <span className="user-pill" title={userEmail}>
+                    {userEmail}
+                  </span>
+                )}
                 <button
                   type="button"
                   className="btn btn-icon"
@@ -254,13 +356,13 @@ export default function App() {
                 >
                   {theme === "light" ? <Moon size={13} /> : <Sun size={13} />}
                 </button>
-                <button className="btn" disabled={loading} onClick={() => void loadAll(gatewayKey)}>
+                <button className="btn" disabled={loading} onClick={() => void loadAll(authToken)}>
                   <RefreshCw size={12} className={loading ? "spin" : ""} />
                   Refresh
                 </button>
-                <button className="btn" onClick={() => lockConsole()}>
-                  <Lock size={12} />
-                  Lock
+                <button className="btn" onClick={() => void lockConsole()}>
+                  {authMode === "google" ? <LogOut size={12} /> : <Lock size={12} />}
+                  {authMode === "google" ? "Sign out" : "Lock"}
                 </button>
               </div>
             </header>
@@ -271,9 +373,9 @@ export default function App() {
             {tab === "evals" && evals && <EvalsTab evals={evals} theme={theme} />}
             {tab === "playground" && (
               <PlaygroundTab
-                gatewayKey={gatewayKey}
-                onUnauthorized={() => lockConsole("Session rejected (401). Re-enter GATEWAY_KEY.")}
-                onSuccess={() => void loadAll(gatewayKey)}
+                gatewayKey={authToken}
+                onUnauthorized={() => void lockConsole("Session rejected (401/403). Please sign in again.")}
+                onSuccess={() => void loadAll(authToken)}
               />
             )}
           </div>

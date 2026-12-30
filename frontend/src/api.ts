@@ -31,6 +31,22 @@ async function request<T>(path: string, key: string, init?: RequestInit): Promis
   return res.json() as Promise<T>;
 }
 
+export interface AuthPublicConfig {
+  google_auth_enabled: boolean;
+  supabase_url: string | null;
+  supabase_anon_key: string | null;
+}
+
+export async function fetchAuthConfig(): Promise<AuthPublicConfig> {
+  try {
+    const res = await fetch("/v1/auth/config");
+    if (!res.ok) return { google_auth_enabled: false, supabase_url: null, supabase_anon_key: null };
+    return (await res.json()) as AuthPublicConfig;
+  } catch {
+    return { google_auth_enabled: false, supabase_url: null, supabase_anon_key: null };
+  }
+}
+
 export function fetchStats(key: string): Promise<StatsResponse> {
   return request<StatsResponse>("/v1/stats", key);
 }

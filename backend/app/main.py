@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import costs, router, service, stats
+from . import auth, costs, router, service, stats
 from .auth import require_key
 from .db import Database
 from .gateway import Gateway
@@ -167,6 +167,12 @@ def get_evals(db=Depends(get_db)):
         log.exception("Failed to read eval runs")
         raise HTTPException(503, "Database unavailable") from None
     return stats.summarize_eval_runs(runs, results, task_meta=_task_metadata())
+
+
+@app.get("/v1/auth/config")
+def get_auth_config():
+    """Public non-secret config telling the browser whether Google Sign-In is enabled."""
+    return auth.google_auth_public_config()
 
 
 @app.get("/health")
