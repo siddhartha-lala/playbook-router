@@ -60,10 +60,10 @@ export function PlaygroundTab({
 
   return (
     <div className="playground-grid">
-      <section className="panel">
+      <section className="panel" data-reveal>
         <div className="panel-head">
-          <h2 className="panel-title">Send Live Request</h2>
-          <span className="panel-sub">POST /v1/route · logged as live</span>
+          <h2 className="panel-title">Send live request</h2>
+          <span className="panel-sub mono">POST /v1/route</span>
         </div>
 
         <div className="chip-row" style={{ marginBottom: 12 }}>
@@ -103,9 +103,9 @@ export function PlaygroundTab({
               onChange={(e) => setForceTier(e.target.value as "" | Tier)}
             >
               <option value="">Auto (rules)</option>
-              <option value="budget">budget (gemini-3.1-flash-lite)</option>
-              <option value="mid">mid (qwen/qwen4-35b-a3b)</option>
-              <option value="flagship">flagship (nvidia/nemotron-3-ultra-550b-a55b)</option>
+              <option value="budget">budget — gemini-3.1-flash-lite</option>
+              <option value="mid">mid — qwen/qwen4-35b-a3b</option>
+              <option value="flagship">flagship — nvidia/nemotron-3-ultra-550b-a55b</option>
             </select>
           </div>
           <label className="toggle">
@@ -123,20 +123,20 @@ export function PlaygroundTab({
           disabled={loading || !prompt.trim()}
           onClick={handleSend}
         >
-          {loading ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+          {loading ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
           {loading ? "Routing..." : "Send request"}
         </button>
 
         {error && <div className="error-banner">{error}</div>}
         <p className="gate-note">
-          Tip: send the exact same request twice to verify <span className="mono">cache_hit = true</span> and{" "}
-          <span className="mono">$0.000000</span> cost. Send no personal or confidential data.
+          Send the exact same request twice to verify <span className="mono">cache_hit = true</span> and{" "}
+          <span className="mono">$0.000000</span> cost. Do not send personal or confidential data.
         </p>
       </section>
 
-      <section className="panel">
+      <section className="panel" data-reveal>
         <div className="panel-head">
-          <h2 className="panel-title">Routing Decision &amp; Response</h2>
+          <h2 className="panel-title">Routing decision</h2>
           {result?.cache_hit && <span className="badge badge-cache">cache hit</span>}
         </div>
 
@@ -176,7 +176,9 @@ export function PlaygroundTab({
                 {result.input_tokens ?? "—"} in / {result.output_tokens ?? "—"} out
               </span>
             </div>
-            <div className="answer-box">{result.answer}</div>
+            <div className="answer-box" data-lenis-prevent>
+              {result.answer}
+            </div>
           </>
         )}
       </section>

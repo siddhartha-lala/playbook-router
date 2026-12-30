@@ -13,17 +13,17 @@ import { fmtMs, fmtTime, fmtUsd } from "../api";
 import type { EvalRun, EvalsResponse } from "../types";
 
 const STRAT_COLORS: Record<string, string> = {
-  "always-budget": "#22c55e",
-  router: "#f59e0b",
-  "always-flagship": "#8b5cf6",
+  "always-budget": "#166534",
+  router: "#334155",
+  "always-flagship": "#c2410c",
 };
 
 const TOOLTIP_STYLE = {
-  backgroundColor: "#111419",
-  border: "1px solid #323b4e",
-  borderRadius: "8px",
+  backgroundColor: "#ffffff",
+  border: "1px solid #141413",
+  borderRadius: "2px",
   fontSize: "12px",
-  color: "#eef1f6",
+  color: "#141413",
 };
 
 function latestByStrategy(runs: EvalRun[]): EvalRun[] {
@@ -59,7 +59,7 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
 
   return (
     <>
-      <div className="filter-row">
+      <div className="filter-row" data-reveal>
         <div className="chip-row">
           {(["heldout", "tune", "all"] as const).map((s) => (
             <button
@@ -71,14 +71,14 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
             </button>
           ))}
         </div>
-        <span className="panel-sub">{filtered.length} run{filtered.length === 1 ? "" : "s"} shown</span>
+        <span className="panel-sub mono">{filtered.length} run{filtered.length === 1 ? "" : "s"}</span>
       </div>
 
       {routerRun && flagshipRun && savingsPct !== null && (
-        <div className="headline-card">
+        <div className="headline-card" data-reveal>
           <div>
             <div className="headline-label">
-              {split === "heldout" ? "Held-out Benchmark Result" : "Latest Strategy Comparison"} · v
+              {split === "heldout" ? "Held-out benchmark result" : "Latest strategy comparison"} · v
               {routerRun.config_version}
             </div>
             <p className="headline-text">
@@ -88,41 +88,34 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
             </p>
           </div>
           <div className="chip-row">
-            <span className="badge badge-budget">
-              Router {fmtUsd(routerRun.model_cost_usd, 4)}
-            </span>
-            <span className="badge badge-flagship">
-              Flagship {fmtUsd(flagshipRun.model_cost_usd, 4)}
-            </span>
+            <span className="badge badge-budget">Router {fmtUsd(routerRun.model_cost_usd, 4)}</span>
+            <span className="badge badge-flagship">Flagship {fmtUsd(flagshipRun.model_cost_usd, 4)}</span>
           </div>
         </div>
       )}
 
       {latest.length === 0 ? (
-        <div className="panel">
+        <div className="panel" data-reveal>
           <div className="empty-box">No eval runs recorded for the &ldquo;{split}&rdquo; split yet.</div>
         </div>
       ) : (
         <>
-          <section className="chart-row-even">
+          <section className="chart-row-even" data-reveal>
             <div className="panel">
               <div className="panel-head">
-                <h2 className="panel-title">Pass Rate by Strategy</h2>
+                <h2 className="panel-title">Pass rate by strategy</h2>
                 <span className="panel-sub">Latest run per strategy</span>
               </div>
               <div className="chart-box">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={latest} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#232936" vertical={false} />
-                    <XAxis dataKey="strategy" stroke="#98a2b3" fontSize={11} tickLine={false} />
-                    <YAxis domain={[0, 100]} stroke="#667085" fontSize={11} tickFormatter={(v) => `${v}%`} />
-                    <Tooltip
-                      contentStyle={TOOLTIP_STYLE}
-                      formatter={(v: number) => [`${v}%`, "Pass rate"]}
-                    />
-                    <Bar dataKey="pass_rate_pct" radius={[4, 4, 0, 0]}>
+                    <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" vertical={false} />
+                    <XAxis dataKey="strategy" stroke="#4e4c46" fontSize={11} tickLine={false} axisLine={{ stroke: "#141413" }} />
+                    <YAxis domain={[0, 100]} stroke="#76736a" fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: number) => [`${v}%`, "Pass rate"]} />
+                    <Bar dataKey="pass_rate_pct">
                       {latest.map((entry) => (
-                        <Cell key={entry.strategy} fill={STRAT_COLORS[entry.strategy] ?? "#64748b"} />
+                        <Cell key={entry.strategy} fill={STRAT_COLORS[entry.strategy] ?? "#76736a"} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -132,43 +125,35 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
 
             <div className="panel">
               <div className="panel-head">
-                <h2 className="panel-title">Estimated Eval Cost by Strategy</h2>
-                <span className="panel-sub">Model cost + cross-family judge cost</span>
+                <h2 className="panel-title">Estimated eval cost</h2>
+                <span className="panel-sub">Model + judge cost stacked</span>
               </div>
               <div className="chart-box">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={latest} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#232936" vertical={false} />
-                    <XAxis dataKey="strategy" stroke="#98a2b3" fontSize={11} tickLine={false} />
+                    <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" vertical={false} />
+                    <XAxis dataKey="strategy" stroke="#4e4c46" fontSize={11} tickLine={false} axisLine={{ stroke: "#141413" }} />
                     <YAxis
-                      stroke="#667085"
+                      stroke="#76736a"
                       fontSize={11}
+                      tickLine={false}
                       tickFormatter={(v) => `$${Number(v).toFixed(3)}`}
                     />
-                    <Tooltip
-                      contentStyle={TOOLTIP_STYLE}
-                      formatter={(v: number, name: string) => [fmtUsd(v, 5), name]}
-                    />
-                    <Bar dataKey="model_cost_usd" stackId="c" name="Model $" fill="#22c55e" />
-                    <Bar
-                      dataKey="judge_cost_usd"
-                      stackId="c"
-                      name="Judge $"
-                      fill="#38bdf8"
-                      radius={[4, 4, 0, 0]}
-                    />
+                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: number, name: string) => [fmtUsd(v, 5), name]} />
+                    <Bar dataKey="model_cost_usd" stackId="c" name="Model $" fill="#141413" />
+                    <Bar dataKey="judge_cost_usd" stackId="c" name="Judge $" fill="#0369a1" />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
           </section>
 
-          <section className="panel">
+          <section className="panel" data-reveal>
             <div className="panel-head">
-              <h2 className="panel-title">Eval Runs</h2>
-              <span className="panel-sub">Bypassed cache · logged with source = &apos;eval&apos;</span>
+              <h2 className="panel-title">Eval runs</h2>
+              <span className="panel-sub">bypass_cache=true · source = &apos;eval&apos;</span>
             </div>
-            <div className="table-wrap">
+            <div className="table-wrap" data-lenis-prevent>
               <table>
                 <thead>
                   <tr>
@@ -181,14 +166,14 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
                     <th>Model $</th>
                     <th>Judge $</th>
                     <th>Avg / p95</th>
-                    <th>By Level</th>
+                    <th>By level</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map((r) => (
                     <tr key={r.id}>
                       <td className="mono">#{r.id}</td>
-                      <td style={{ color: "var(--text-muted)" }}>{fmtTime(r.time)}</td>
+                      <td style={{ color: "var(--ink-secondary)" }}>{fmtTime(r.time)}</td>
                       <td>
                         <span className={r.split === "heldout" ? "badge badge-flagship" : "badge badge-neutral"}>
                           {r.split}
