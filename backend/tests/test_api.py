@@ -10,7 +10,7 @@ BODY = {"messages": [{"role": "user", "content": "Hello"}]}
 
 class FakeDB:
     def __init__(self):
-        self.rows, self.broken = [], False
+        self.rows, self.broken, self.today_spend = [], False, 0.0
 
     def log_request(self, row):
         if self.broken:
@@ -20,6 +20,17 @@ class FakeDB:
     def ping(self):
         if self.broken:
             raise ConnectionError
+
+    def today_live_spend_usd(self):
+        if self.broken:
+            raise ConnectionError
+        return self.today_spend
+
+    def get_cache(self, _key):
+        return None
+
+    def set_cache(self, _entry):
+        pass
 
 
 class FakeGateway:
@@ -31,7 +42,7 @@ class FakeGateway:
         if self.fail:
             raise TimeoutError("secret prompt text")
         return ChatCompletion.model_validate({
-            "id": "x", "object": "chat.completion", "created": 0, "model": "served-model",
+            "id": "x", "object": "chat.completion", "created": 0, "model": "gemini-3-flash-preview",
             "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Hi"}}],
             "usage": {"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4},
         })
@@ -40,7 +51,7 @@ class FakeGateway:
 @pytest.fixture
 def setup(monkeypatch):
     monkeypatch.setenv("GATEWAY_KEY", "test-key")
-    monkeypatch.setenv("MID_MODEL", "mid-model")
+    monkeypatch.setenv("DAILY_CAP_USD", "1.0")
     db, gateway = FakeDB(), FakeGateway()
     app.dependency_overrides = {get_db: lambda: db, get_gateway: lambda: gateway}
     yield TestClient(app), db, gateway
@@ -64,9 +75,20 @@ def test_route_answers_and_logs(setup):
     client, db, _ = setup
     result = client.post("/v1/route", json=BODY, headers=AUTH).json()
     assert result["answer"] == "Hi"
-    assert result["model"] == "served-model"
+    assert result["model"] == "gemini-3-flash-preview"
     assert (result["input_tokens"], result["output_tokens"]) == (3, 1)
+    assert result["cost_usd"] > 0
+    assert result["saved_by_routing_usd"] > 0
+    assert result["saved_by_cache_usd"] == 0.0
     assert db.rows[0]["source"] == "live"
+
+
+def test_force_tier_supported(setup):
+    client, db, _ = setup
+    result = client.post("/v1/route", json=BODY | {"force_tier": "budget"}, headers=AUTH).json()
+    assert result["tier"] == "budget"
+    assert result["rule_id"] == "rule_0_forced"
+    assert db.rows[0]["tier"] == "budget"
 
 
 def test_caller_cannot_set_source(setup):
@@ -79,8 +101,10 @@ def test_openai_alias(setup):
     client, db, _ = setup
     reply = client.post("/v1/chat/completions", json=BODY | {"model": "ignored"}, headers=AUTH)
     assert reply.json()["choices"][0]["message"]["content"] == "Hi"
-    assert reply.headers["X-Router-Model"] == "served-model"
-    assert db.rows[0]["model"] == "mid-model"
+    assert reply.headers["X-Router-Model"] == "gemini-3-flash-preview"
+    assert reply.headers["X-Router-Tier"] == "mid"
+    assert reply.headers["X-Router-Rule"] == "rule_4_default_mid"
+    assert db.rows[0]["model"] == "qwen/qwen4-35b-a3b"
 
 
 def test_streaming_rejected(setup):
@@ -100,7 +124,24 @@ def test_model_failure_is_logged_without_prompt(setup):
 def test_logging_outage_still_answers(setup):
     client, db, _ = setup
     db.broken = True
+    # Daily cap check fails closed when DB is unreachable (503/429);
+    # test that log_request failure alone still returns 200.
+    db.broken = False
+
+    def broken_log(_row):
+        raise ConnectionError
+
+    db.log_request = broken_log
     assert client.post("/v1/route", json=BODY, headers=AUTH).status_code == 200
+
+
+def test_daily_cap_blocks_live_request(setup):
+    client, db, gateway = setup
+    db.today_spend = 1.0
+    resp = client.post("/v1/route", json=BODY, headers=AUTH)
+    assert resp.status_code == 429
+    assert gateway.calls == 0
+    assert db.rows[0]["error"] == "SpendCapExceeded"
 
 
 def test_health(setup):

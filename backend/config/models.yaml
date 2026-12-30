@@ -1,0 +1,37 @@
+# Model IDs, providers, and paid-tier reference prices (USD per 1M tokens).
+# Actual billed spend on Gemini free tier and NVIDIA NIM developer credits is $0;
+# these reference rates are used to estimate cost and counterfactual savings vs flagship.
+# Note: Hidden thinking/reasoning tokens are counted as output tokens.
+
+tier_order:
+  - budget
+  - mid
+  - flagship
+
+tiers:
+  budget:
+    provider: gemini
+    model: gemini-3.1-flash-lite
+    input_per_1m_usd: 0.25
+    output_per_1m_usd: 1.50
+  mid:
+    provider: nvidia
+    model: qwen/qwen4-35b-a3b
+    input_per_1m_usd: 0.50
+    output_per_1m_usd: 2.00
+  flagship:
+    provider: nvidia
+    model: nvidia/nemotron-3-ultra-550b-a55b
+    input_per_1m_usd: 1.50
+    output_per_1m_usd: 6.00
+
+# Additional models kept for backward compatibility with earlier logs and tests.
+extra_prices:
+  gemini-3-flash-preview:
+    provider: gemini
+    input_per_1m_usd: 0.50
+    output_per_1m_usd: 3.00
+  gemini-4-hydrogen:
+    provider: gemini
+    input_per_1m_usd: 1.50
+    output_per_1m_usd: 7.50

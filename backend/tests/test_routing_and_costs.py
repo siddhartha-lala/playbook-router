@@ -1,0 +1,204 @@
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from openai import APIStatusError, InternalServerError, RateLimitError
+from openai.types.chat import ChatCompletion
+
+from app import costs, router, service
+
+
+def _msg(text: str) -> list[dict]:
+    return [{"role": "user", "content": text}]
+
+
+def _completion(model: str = "gemini-3-flash-preview", prompt_tokens: int = 100, completion_tokens: int = 50, total_tokens: int | None = None):
+    total = total_tokens if total_tokens is not None else prompt_tokens + completion_tokens
+    return ChatCompletion.model_validate({
+        "id": "x", "object": "chat.completion", "created": 0, "model": model,
+        "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+        "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": total},
+    })
+
+
+def _http_response(status: int, headers: dict | None = None) -> httpx.Response:
+    req = httpx.Request("POST", "https://example.test/v1/chat/completions")
+    return httpx.Response(status, headers=headers or {}, request=req)
+
+
+class MemDB:
+    def __init__(self, spend: float = 0.0):
+        self.rows = []
+        self.spend = spend
+
+    def log_request(self, row):
+        self.rows.append(row)
+
+    def today_live_spend_usd(self):
+        return self.spend
+
+
+# --- Routing rules ---
+
+def test_rule_0_forced():
+    r = router.choose(_msg("Fix the grammar: She don't like apples."), force_tier="flagship")
+    assert r.tier == "flagship"
+    assert r.rule_id == "rule_0_forced"
+
+
+def test_rule_1_long_input():
+    r = router.choose(_msg("a" * 2600))
+    assert r.tier == "flagship"
+    assert r.rule_id == "rule_1_long_input"
+
+
+def test_rule_2_code_debug_edge_case():
+    r = router.choose(_msg("Fix this Python bug where list keeps mutating across calls"))
+    assert r.tier == "flagship"
+    assert r.rule_id == "rule_2_code_debug"
+
+
+def test_rule_2_code_fence_and_error():
+    r = router.choose(_msg("Why does this throw an exception?\n```python\nprint(1/0)\n```"))
+    assert r.tier == "flagship"
+    assert r.rule_id == "rule_2_code_debug"
+
+
+def test_rule_2_multi_step():
+    r = router.choose(_msg("Compare exact match caching with semantic caching and recommend one with trade-offs."))
+    assert r.tier == "flagship"
+    assert r.rule_id == "rule_2_multi_step"
+
+
+def test_rule_3_fix_grammar_goes_budget():
+    r = router.choose(_msg("Fix the grammar. Reply with only the corrected sentence: She don't likes apples."))
+    assert r.tier == "budget"
+    assert r.rule_id == "rule_3_budget_short"
+
+
+def test_rule_3_code_signal_blocks_budget():
+    # Short input with a budget word ("extract") BUT containing a code signal should NOT go to budget.
+    r = router.choose(_msg("Extract the keys from this `python` dict."))
+    assert r.tier != "budget"
+
+
+def test_rule_4_default_mid():
+    r = router.choose(_msg("Write a short overview of how HTTP caching headers work."))
+    assert r.tier == "mid"
+    assert r.rule_id == "rule_4_default_mid"
+
+
+def test_routing_is_deterministic():
+    prompt = _msg("Summarise this short paragraph about the library closing.")
+    assert router.choose(prompt) == router.choose(prompt)
+
+
+# --- Cost & thinking-token maths ---
+
+def test_billable_output_tokens_includes_thinking():
+    usage = SimpleNamespace(prompt_tokens=4, completion_tokens=9, total_tokens=25)
+    assert costs.billable_output_tokens(usage) == 21
+
+
+def test_billable_output_tokens_normal():
+    usage = SimpleNamespace(prompt_tokens=10, completion_tokens=20, total_tokens=30)
+    assert costs.billable_output_tokens(usage) == 20
+
+
+def test_savings_live_call_and_cache_hit():
+    live = costs.calculate_savings("gemini-3.1-flash-lite", 1_000_000, 1_000_000, cache_hit=False)
+    # budget: 0.25 + 1.50 = 1.75; flagship: 1.50 + 6.00 = 7.50; saved = 5.75
+    assert live["cost_usd"] == pytest.approx(1.75)
+    assert live["saved_by_routing_usd"] == pytest.approx(5.75)
+    assert live["saved_by_cache_usd"] == 0.0
+
+    cached = costs.calculate_savings("gemini-3.1-flash-lite", 1_000_000, 1_000_000, cache_hit=True)
+    assert cached["cost_usd"] == 0.0
+    assert cached["saved_by_routing_usd"] == 0.0
+    assert cached["saved_by_cache_usd"] == pytest.approx(7.5)
+
+
+def test_unknown_model_price_raises():
+    with pytest.raises(costs.UnknownModelPrice):
+        costs.estimate_cost_usd("mystery-model-99", 100, 100)
+
+
+# --- Retries, fallback, and spend cap ---
+
+def test_429_retries_same_tier_with_retry_after():
+    db = MemDB()
+    sleeps = []
+    calls = []
+
+    class RLGateway:
+        def complete(self, model, messages, **settings):
+            calls.append(model)
+            if len(calls) == 1:
+                raise RateLimitError("rate limited", response=_http_response(429, {"Retry-After": "3"}), body=None)
+            return _completion(model=model)
+
+    route, _, _, row = service.run(
+        _msg("Fix the grammar: He go home."),
+        {},
+        RLGateway(),
+        db,
+        source="live",
+        retry_sleep=sleeps.append,
+    )
+    assert route.tier == "budget"
+    assert sleeps == [3.0]
+    assert len(calls) == 2
+    assert len(db.rows) == 2
+    assert db.rows[0]["status"] == "error"
+    assert db.rows[1]["status"] == "ok"
+
+
+def test_5xx_retries_once_then_falls_back_up():
+    db = MemDB()
+    calls = []
+
+    class FallbackGateway:
+        def complete(self, model, messages, **settings):
+            calls.append(model)
+            if model == "gemini-3.1-flash-lite":
+                raise InternalServerError("boom", response=_http_response(503), body=None)
+            return _completion(model=model)
+
+    route, _, _, _ = service.run(
+        _msg("Fix the grammar: He go home."),
+        {},
+        FallbackGateway(),
+        db,
+        source="live",
+        retry_sleep=lambda _: None,
+    )
+    assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite", "qwen/qwen4-35b-a3b"]
+    assert route.tier == "mid"
+    assert [r["status"] for r in db.rows] == ["error", "error", "ok"]
+
+
+def test_non_429_4xx_does_not_retry():
+    db = MemDB()
+    calls = []
+
+    class BadReqGateway:
+        def complete(self, model, messages, **settings):
+            calls.append(model)
+            raise APIStatusError("bad request", response=_http_response(400), body=None)
+
+    with pytest.raises(service.ModelCallFailed):
+        service.run(_msg("Fix the grammar: He go home."), {}, BadReqGateway(), db, source="live")
+    assert len(calls) == 1
+    assert len(db.rows) == 1
+
+
+def test_eval_source_skips_live_daily_cap():
+    db = MemDB(spend=999.0)
+
+    class OkGateway:
+        def complete(self, model, messages, **settings):
+            return _completion(model=model)
+
+    _, _, _, row = service.run(_msg("Hello"), {}, OkGateway(), db, source="eval")
+    assert row["source"] == "eval"
+    assert row["status"] == "ok"

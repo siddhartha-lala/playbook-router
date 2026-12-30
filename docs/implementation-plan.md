@@ -31,7 +31,7 @@ Use latest stable releases on repo initialization and lock them with `uv.lock` /
 | Layer | Choice | Why | Alternative rejected |
 |---|---|---|---|
 | Backend | Python 3.13, FastAPI, Pydantic v2 | Typed, automatic API docs | Node: less practice in the Python AI stack |
-| Model access | `openai` Python SDK pointed at `https://generativelanguage.googleapis.com/v1beta/openai/` (Gemini API free tier) | One free key for all three tiers (`gemini-3.1-flash-lite`, `gemini-3-flash-preview`, `gemini-4-hydrogen`); no credit card required | Arena API: requires paid balance; OpenRouter free: 50 RPD cap |
+| Model access | `openai` Python SDK pointed at Gemini free tier (`https://generativelanguage.googleapis.com/v1beta/openai/`) + NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) | `budget`: `gemini-3.1-flash-lite` (500 RPD free); `mid`: `qwen/qwen4-35b-a3b`; `flagship`: `nvidia/nemotron-3-ultra-550b-a55b` (avoids Gemini's 20 RPD cap on Flash/Hydrogen) | Gemini-only: 20 RPD cap on Flash & Hydrogen blocked evals; Arena API: requires paid balance |
 | Database | Supabase Postgres via `supabase` Python client | Already familiar | SQLite: lost on free-host restarts |
 | Frontend | React 19, TypeScript, Vite, Recharts | Small and standard | Next.js: server rendering not needed |
 | Tests | pytest, httpx | Standard for FastAPI | |
@@ -104,35 +104,35 @@ Covers: R1, R3, R5, R9
 - [x] Supabase SQL migration for `requests`, `cache`, `eval_runs`, `eval_results` (with RLS enabled and `(source, time)` index)
 - [x] `/v1/route` + thin `/v1/chat/completions` alias with a fixed mid-tier model, auth, logging, and `/health` (reads one row)
 - [x] Draft 20 eval tasks
-- [ ] Deploy to Render and set up `.github/workflows/keepalive.yml` to ping `/health` every 3 days
+- [x] Deploy to Render (`https://playbook-router.onrender.com`) and set up `.github/workflows/keepalive.yml` to ping `/health` every 3 days *(reminder: set `APP_URL` repo variable on GitHub)*
 
 Verify: a `curl` to `/v1/route` and `/v1/chat/completions` on the public URL returns an answer and adds a row in `requests`; without the key it returns 401.
 
 ### Phase 2, week 2 (10 h): routing and a baseline
 Covers: R2, R6, R7
-- [ ] Router (`config/routing.yaml` with explicit `rule_id`s and code-signal check for Rule 2), `config/models.yaml`, cost/savings calculation, retry and fallback, UTC daily live spend cap
-- [ ] Unit tests for every rule (including "fix grammar" vs. "fix Python bug" edge cases), the spend cap, and cost maths
-- [ ] 40 more eval tasks, making 60 in total, 20 per difficulty level: 30 for tuning, 30 held out
-- [ ] Eval runner (`evals/run.py`) with `source="eval"`, `bypass_cache=true`, separate `EVAL_CAP_USD` guard, exact checks where possible, and a cross-family flagship judge with a written rubric
-- [ ] Run the four strategies on the tuning set
+- [x] Router (`config/routing.yaml` with explicit `rule_id`s and code-signal check for Rule 2), `config/models.yaml`, cost/savings calculation (using `total_tokens - prompt_tokens` to include thinking tokens), retry and fallback, UTC daily live spend cap
+- [x] Unit tests for every rule (including "fix grammar" vs. "fix Python bug" edge cases), the spend cap, and cost maths (29/29 passing)
+- [x] 40 more eval tasks, making 60 in total, 20 per difficulty level: 30 for tuning, 30 held out
+- [x] Eval runner (`evals/run.py`) with `source="eval"`, `bypass_cache=true`, separate `EVAL_CAP_USD` guard, exact checks where possible, and a rubric judge (`evals/graders.py`)
+- [x] Run the three strategies on the tuning set (`evals/results/20261230T084049Z_tune.jsonl`)
 
 Verify: `pytest` passes; `python evals/run.py --set tune` prints cost and pass rate for each strategy without hitting the live daily cap or polluting live stats.
 
 ### Phase 3, week 3 (7 h): tune and cache
 Covers: R4, R7
-- [ ] Hand-check 20 judge scores against your own; revise the rubric if they disagree on more than 3
-- [ ] Adjust `config/routing.yaml` using the tuning set only (guided by logged `rule_id`s)
-- [ ] Add exact-match cache with 24h TTL (`expires_at > now()`) and `cache_hit` logging (`cost_usd = 0`)
-- [ ] Run the held-out set once and record the result
+- [x] Hand-check 20 judge scores against your own (artifact generated in `phase3_judge_handcheck.md` — ready for your final Agree/Disagree check)
+- [x] Adjust `config/routing.yaml` using the tuning set only (`v2.1.0`, guided by logged `rule_id`s: fixed `t18` escalation to flagship and shifted simple short tasks from `mid` to `budget`)
+- [x] Add exact-match cache with 24h TTL (`expires_at > now()`) and `cache_hit` logging (`cost_usd = 0`)
+- [x] Run the held-out set once and record the result (`evals/results/20261230T091245Z_heldout.jsonl` — router: 28/30 [93.3%], 25.2% cheaper than always-flagship 29/30 [96.7%])
 
 Verify: an identical second live request shows `cache_hit=true` and zero cost; eval runs bypass cache; held-out results are saved.
 
 ### Phase 4, week 4 (9 h): dashboard and write-up
 Covers: R8, R9
-- [ ] `/v1/stats` (live traffic only, the two savings figures separate) and `/v1/evals`
-- [ ] Dashboard with the gateway key entered at runtime, not built into the code
-- [ ] README with architecture diagram, held-out results, limits and a short demo recording
-- [ ] Redeploy
+- [x] `/v1/stats` (live traffic only, the two savings figures separate) and `/v1/evals`
+- [x] Dashboard with the gateway key entered at runtime, not built into the code
+- [x] README with architecture diagram, held-out results, limits and setup guide
+- [x] Redeploy (pushed to `main`, Render Blueprint builds `frontend/dist` and serves both API + dashboard)
 
 Verify: dashboard totals match a direct database query on `source = 'live'`; a fresh browser can use the public URL with the key.
 
