@@ -163,7 +163,7 @@ export default function App() {
   }
 
   return (
-    <ReactLenis root options={{ autoRaf: true, respectReducedMotion: true, lerp: 0.1 }}>
+    <ReactLenis root options={{ autoRaf: true, respectReducedMotion: true, lerp: 0.1, allowNestedScroll: true }}>
       <ScrollSync />
       <div ref={rootRef}>
         {!gatewayKey || (!stats && !loadError) ? (
@@ -213,7 +213,7 @@ export default function App() {
             </form>
           </div>
         ) : (
-          <div className="shell">
+          <div className={`shell ${tab === "playground" ? "shell-chat" : ""}`}>
             <header className="topbar">
               <div className="topbar-left">
                 <div className="brand-mark">

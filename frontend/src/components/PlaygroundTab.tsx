@@ -83,7 +83,7 @@ export function PlaygroundTab({
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lastMsgRef = useRef<HTMLDivElement>(null);
 
@@ -95,7 +95,10 @@ export function PlaygroundTab({
   }, [threads]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    const box = messagesContainerRef.current;
+    if (box) {
+      box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+    }
     if (lastMsgRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       gsap.fromTo(
         lastMsgRef.current,
@@ -103,7 +106,7 @@ export function PlaygroundTab({
         { autoAlpha: 1, y: 0, duration: 0.25, ease: "power2.out", clearProps: "visibility,transform" },
       );
     }
-  }, [messages.length, loading]);
+  }, [messages.length, loading, activeId]);
 
   function autoResize(el: HTMLTextAreaElement) {
     el.style.height = "auto";
@@ -340,7 +343,7 @@ export function PlaygroundTab({
           </span>
         </div>
 
-        <div className="chat-messages" data-lenis-prevent>
+        <div className="chat-messages" ref={messagesContainerRef} data-lenis-prevent>
           {messages.length === 0 ? (
             <div className="chat-empty">
               <div className="chat-empty-eyebrow">Playbook Router · Chat Playground</div>
@@ -453,7 +456,6 @@ export function PlaygroundTab({
               </div>
             </div>
           )}
-          <div ref={messagesEndRef} />
         </div>
 
         {/* Bottom Composer */}

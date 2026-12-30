@@ -277,6 +277,14 @@ body {
   padding: 0 24px 56px;
 }
 
+.shell-chat {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 16px;
+  overflow: hidden;
+}
+
 .topbar {
   position: sticky;
   top: 0;
@@ -286,6 +294,7 @@ body {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  flex-shrink: 0;
   background: var(--bg);
   border-bottom: 1.5px solid var(--rule-strong);
   padding: 13px 0;
@@ -666,12 +675,14 @@ tbody tr:hover {
    Playground — AI Chatbot Workspace (Architectural Style)
    ========================================================= */
 .chat-layout {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   border: 1px solid var(--rule-strong);
   background: var(--surface);
-  min-height: calc(100vh - 132px);
-  max-height: calc(100vh - 112px);
+  overflow: hidden;
 }
 
 .chat-sidebar {
@@ -680,6 +691,7 @@ tbody tr:hover {
   border-right: 1px solid var(--rule);
   background: var(--bg);
   min-height: 0;
+  overflow: hidden;
 }
 
 .chat-sidebar-head {
@@ -687,11 +699,14 @@ tbody tr:hover {
   border-bottom: 1px solid var(--rule);
   display: flex;
   gap: 6px;
+  flex-shrink: 0;
 }
 
 .chat-thread-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -753,6 +768,7 @@ tbody tr:hover {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: var(--surface);
 }
 
@@ -764,6 +780,7 @@ tbody tr:hover {
   padding: 10px 18px;
   border-bottom: 1px solid var(--rule);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .chat-topbar-left {
@@ -787,6 +804,8 @@ tbody tr:hover {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 22px 24px;
   display: flex;
   flex-direction: column;
@@ -962,6 +981,7 @@ tbody tr:hover {
 
 /* Composer */
 .chat-composer-wrap {
+  flex-shrink: 0;
   border-top: 1px solid var(--rule-strong);
   background: var(--bg);
   padding: 12px 18px 14px;
@@ -1056,10 +1076,13 @@ tbody tr:hover {
   .chart-row-even {
     grid-template-columns: 1fr;
   }
+  .shell-chat {
+    height: auto;
+    overflow: visible;
+  }
   .chat-layout {
     grid-template-columns: 1fr;
-    max-height: none;
-    min-height: 70vh;
+    grid-template-rows: auto minmax(420px, 70dvh);
   }
   .chat-sidebar {
     border-right: none;
