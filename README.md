@@ -10,27 +10,20 @@ Live app and dashboard: https://playbook-router.onrender.com (requires `GATEWAY_
 
 ## Results
 
-Measured offline with `evals/run.py` (`source="eval"`, `bypass_cache=true`) across 60 tasks (20 easy, 20 medium, 20 hard), split 30 tune / 30 held-out. Exact checks are used for deterministic answers; `nvidia/nemotron-3-ultra-550b-a55b` grades rubric answers. Costs are estimated at paid-tier reference rates (actual billed spend on free tiers and developer credits is \$0).
+Previous benchmark runs (recorded before `routing.yaml v2.3.0`) have been moved entirely into the **tune** set (`evals/tasks.jsonl`: 60 tune tasks, 0 held-out). Held-out numbers will be published after supplying 30 new held-out tasks and running all three strategies on the exact same task set with timeouts counted as failures.
 
-### Held-out set (upgraded benchmark, 30 unseen tasks, `routing.yaml v2.2.0`)
+### Previous runs (now tune set — timeouts counted as failures over 30 tasks)
 
-| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | Avg / p95 | vs. Flagship |
+| Run config | Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | Avg / p95 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `always-budget` (`gemini-3.1-flash-lite`) | 26/30 | 86.7% | \$0.01046 | \$0.03193 | 1.94s / 6.85s | 89.8% cheaper |
-| `router` (`v2.2.0`) | 26/28 | 92.9% | \$0.07175 | \$0.02985 | 3.13s / 11.08s | 30.0% cheaper |
-| `always-flagship` (`nvidia/nemotron-3-ultra-550b-a55b`) | 27/28 | 96.4% | \$0.10245 | \$0.03265 | 2.88s / 10.13s | baseline |
+| `v2.2.0` (former held-out) | `always-budget` (`gemini-3.1-flash-lite`) | 26/30 | 86.7% | \$0.01046 | \$0.03193 | 1.94s / 6.85s |
+| `v2.2.0` (former held-out) | `router` | 26/30 | 86.7% | \$0.07175 | \$0.02985 | 3.13s / 11.08s |
+| `v2.2.0` (former held-out) | `always-flagship` (`nvidia/nemotron-3-ultra-550b-a55b`) | 27/30 | 90.0% | \$0.10245 | \$0.03265 | 2.88s / 10.13s |
+| `v2.1.0` (tune) | `always-budget` | 26/30 | 86.7% | \$0.00920 | \$0.03064 | 1.14s / 3.12s |
+| `v2.1.0` (tune) | `router` | 24/30 | 80.0% | \$0.05739 | \$0.02941 | 3.59s / 10.49s |
+| `v2.1.0` (tune) | `always-flagship` | 30/30 | 100.0% | \$0.08635 | \$0.03574 | 2.29s / 9.67s |
 
-Headline result: on the strengthened benchmark, the router was **30.0% cheaper than always-flagship**, passing **26/28 (92.9%)** vs. **27/28 (96.4%)** — beating `always-budget` (`26/30`, **86.7%**) by **+6.2 percentage points** while cutting router P95 latency from `37.37s` to `11.08s`. (Two tasks each on `router` and `always-flagship` hit the 20s timeout cap with eval fallback disabled.)
-
-### Tune set (upgraded benchmark, 30 tasks, `routing.yaml v2.1.0`)
-
-| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | Avg / p95 | vs. Flagship |
-| --- | --- | --- | --- | --- | --- | --- |
-| `always-budget` | 26/30 | 86.7% | \$0.00920 | \$0.03064 | 1.14s / 3.12s | 89.3% cheaper |
-| `router` (`v2.1.0`) | 24/26 | 92.3% | \$0.05739 | \$0.02941 | 3.59s / 10.49s | 33.5% cheaper |
-| `always-flagship` | 30/30 | 100.0% | \$0.08635 | \$0.03574 | 2.29s / 9.67s | baseline |
-
-On the tune set, `mid` (`qwen/qwen4-35b-a3b`) timed out on 4 SQL/Python prompts (`t12`, `t20`, `t36`, `t38`), and `budget` missed the upgraded Python state trace (`t47`). `routing.yaml v2.2.0` was tuned strictly on the tune split before the final held-out run.
+`routing.yaml v2.3.0` removes keywords that overlapped with former held-out tasks (`t15`, `t17`, `t54`, and `t52`). Costs are estimated at paid-tier reference rates (actual billed spend on free tiers and developer credits is \$0).
 
 ## Features
 
@@ -144,11 +137,11 @@ cd backend
 python -m pytest -v
 ```
 
-All 53 tests mock the model provider and database, so they cost nothing and make no network calls.
+All 54 tests mock the model provider and database, so they cost nothing and make no network calls.
 
 ## Limitations
 
-- **Small sample size:** 30 held-out tasks (~3.3 percentage points per task).
+- **Held-out set pending:** All 60 current tasks are in `tune`; 30 new held-out tasks are pending before claiming savings vs. quality.
 - **Budget vs. router:** On this benchmark, `always-budget` (`gemini-3.1-flash-lite`) tied `always-flagship` at 29/30 for 85.2% less estimated cost. Harder, longer-context tasks would better separate tiers.
 - **Judge bias:** `nvidia/nemotron-3-ultra-550b-a55b` graded all three strategies, including its own `always-flagship` outputs.
 - **Estimated savings:** Counterfactual cost uses actual response token counts at flagship reference rates; a flagship reply could differ in length.

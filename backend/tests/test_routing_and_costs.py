@@ -259,3 +259,65 @@ def test_gateway_default_timeout_is_tightened(monkeypatch):
     assert gateway.request_timeout_sec() == 20.0
     monkeypatch.setenv("MODEL_TIMEOUT_SEC", "15")
     assert gateway.request_timeout_sec() == 15.0
+
+
+def test_eval_runner_counts_timeouts_as_failures_on_same_tasks(monkeypatch, tmp_path):
+    import importlib.util
+    import pathlib
+
+    run_path = pathlib.Path(__file__).resolve().parents[2] / "evals" / "run.py"
+    spec = importlib.util.spec_from_file_location("eval_run_mod", run_path)
+    eval_run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(eval_run)
+
+    tasks_file = tmp_path / "tasks.jsonl"
+    tasks_file.write_text(
+        '{"id": "a1", "level": "easy", "set": "tune", "prompt": "Say ok", "check": {"type": "exact", "expected": "ok"}}\n'
+        '{"id": "a2", "level": "hard", "set": "tune", "prompt": "Timeout task", "check": {"type": "exact", "expected": "ok"}}\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(eval_run, "TASKS_PATH", tasks_file)
+    monkeypatch.setattr(eval_run, "RESULTS_DIR", tmp_path / "results")
+
+    class FlakyEvalGateway:
+        def complete(self, model, messages, **settings):
+            if "Timeout" in messages[-1]["content"]:
+                raise TimeoutError("boom")
+            return ChatCompletion.model_validate({
+                "id": "x", "object": "chat.completion", "created": 0, "model": model,
+                "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+            })
+
+    logged = []
+
+    class CaptureDB:
+        def log_request(self, _row):
+            pass
+
+        def create_eval_run(self, _cfg, _strat):
+            return 1
+
+        def log_eval_result(self, row):
+            logged.append(row)
+
+    summaries = eval_run.run_eval(
+        split="tune",
+        strategy_names=["always-budget", "router", "always-flagship"],
+        eval_cap_usd=5.0,
+        delay_sec=0.0,
+        max_tokens=100,
+        limit=None,
+        dry_run=False,
+        save_db=True,
+        gateway=FlakyEvalGateway(),
+        db=CaptureDB(),
+    )
+    # Every strategy must be scored over all 2 tasks, with timeout counted as a failure.
+    assert [(s["passed"], s["completed"], s["pass_rate_pct"]) for s in summaries] == [
+        (1, 2, 50.0),
+        (1, 2, 50.0),
+        (1, 2, 50.0),
+    ]
+    assert len(logged) == 6
+    assert sum(1 for r in logged if not r["passed"]) == 3

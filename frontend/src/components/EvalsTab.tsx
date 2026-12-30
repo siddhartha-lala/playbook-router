@@ -95,15 +95,46 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
   );
 
   const latest = useMemo(() => latestByStrategy(filtered), [filtered]);
-  const chartKey = `${theme}-${split}-${showPartial}-${latest.map((r) => r.id).join("-")}`;
   const budgetRun = latest.find((r) => r.strategy === "always-budget");
   const routerRun = latest.find((r) => r.strategy === "router");
   const flagshipRun = latest.find((r) => r.strategy === "always-flagship");
 
-  const savingsPct =
-    routerRun && flagshipRun && flagshipRun.model_cost_usd > 0
-      ? ((flagshipRun.model_cost_usd - routerRun.model_cost_usd) / flagshipRun.model_cost_usd) * 100
-      : null;
+  // Compare all strategies on the same task set, counting missing/timed-out tasks as failures.
+  const comparableByStrategy = useMemo(() => {
+    const trio = [budgetRun, routerRun, flagshipRun].filter((r): r is EvalRun => Boolean(r));
+    const haveTasks = trio.length > 0 && trio.every((r) => r.tasks && r.tasks.length > 0);
+    const unionIds = new Set<string>();
+    if (haveTasks) {
+      for (const r of trio) {
+        for (const t of r.tasks ?? []) unionIds.add(t.task_id);
+      }
+    }
+    const maxTotal = Math.max(0, ...trio.map((r) => r.total));
+    const denominator = haveTasks ? unionIds.size : maxTotal;
+    const map = new Map<string, { passed: number; total: number; rate: number }>();
+    for (const r of trio) {
+      const total = denominator > 0 ? denominator : r.total;
+      const passed = haveTasks
+        ? (r.tasks ?? []).filter((t) => unionIds.has(t.task_id) && t.passed).length
+        : r.passed;
+      map.set(r.strategy, {
+        passed,
+        total,
+        rate: total > 0 ? Math.round((passed / total) * 1000) / 10 : 0,
+      });
+    }
+    return { map, total: denominator };
+  }, [budgetRun, routerRun, flagshipRun]);
+
+  const chartData = useMemo(
+    () =>
+      latest.map((r) => {
+        const comp = comparableByStrategy.map.get(r.strategy);
+        return comp ? { ...r, passed: comp.passed, total: comp.total, pass_rate_pct: comp.rate } : r;
+      }),
+    [latest, comparableByStrategy],
+  );
+  const chartKey = `${theme}-${split}-${showPartial}-${chartData.map((r) => `${r.id}-${r.total}`).join("-")}`;
 
   return (
     <>
@@ -137,33 +168,34 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
         </div>
       </div>
 
-      {routerRun && flagshipRun && savingsPct !== null && (
+      {budgetRun && routerRun && flagshipRun && (
         <div className="headline-card" data-reveal>
           <div style={{ width: "100%" }}>
             <div className="headline-label">
-              {split === "heldout" ? "Held-out benchmark result" : "Latest strategy comparison"} · v
-              {routerRun.config_version}
+              {split === "heldout" ? "Held-out comparison" : "Tune split comparison"} · v
+              {routerRun.config_version} · {comparableByStrategy.total} tasks (timeouts counted as failures)
             </div>
             <p className="headline-text">
-              Router is {savingsPct.toFixed(1)}% cheaper than always-flagship, at {routerRun.passed}/{routerRun.total}{" "}
-              ({routerRun.pass_rate_pct}%) vs. {flagshipRun.passed}/{flagshipRun.total} ({flagshipRun.pass_rate_pct}%)
-              quality
+              Strategy comparison across the same {comparableByStrategy.total} tasks — awaiting new held-out run
             </p>
             <div className="headline-strategies">
-              {[budgetRun, routerRun, flagshipRun].map(
-                (r) =>
-                  r && (
-                    <div key={r.strategy} className="strat-mini">
-                      <div className="strat-mini-head">
-                        <span>{r.strategy}</span>
-                        <span>v{r.config_version}</span>
-                      </div>
-                      <div className="strat-mini-val">
-                        {r.passed}/{r.total} ({r.pass_rate_pct}%) · {fmtUsd(r.model_cost_usd, 4)}
-                      </div>
+              {[budgetRun, routerRun, flagshipRun].map((r) => {
+                const comp = comparableByStrategy.map.get(r.strategy);
+                const passed = comp ? comp.passed : r.passed;
+                const total = comp ? comp.total : r.total;
+                const rate = comp ? comp.rate : r.pass_rate_pct;
+                return (
+                  <div key={r.strategy} className="strat-mini">
+                    <div className="strat-mini-head">
+                      <span>{r.strategy}</span>
+                      <span>v{r.config_version}</span>
                     </div>
-                  ),
-              )}
+                    <div className="strat-mini-val">
+                      {passed}/{total} ({rate}%) · {fmtUsd(r.model_cost_usd, 4)}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -183,7 +215,7 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
               </div>
               <div className="chart-box">
                 <ResponsiveContainer key={`pass-${chartKey}`} width="100%" height="100%">
-                  <BarChart data={latest} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="2 2" stroke={c.grid} vertical={false} />
                     <XAxis dataKey="strategy" stroke={c.tick} fontSize={11} tickLine={false} axisLine={{ stroke: c.axis }} />
                     <YAxis domain={[0, 100]} stroke={c.tick} fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
@@ -196,7 +228,7 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
                       formatter={(v: number) => [`${v}%`, "Pass rate"]}
                     />
                     <Bar dataKey="pass_rate_pct" maxBarSize={60} isAnimationActive={false}>
-                      {latest.map((entry) => (
+                      {chartData.map((entry) => (
                         <Cell key={entry.strategy} fill={stratColors[entry.strategy] ?? c.tick} />
                       ))}
                     </Bar>

@@ -114,6 +114,8 @@ def run_eval(
                     break
 
                 messages = [{"role": "user", "content": task["prompt"]}]
+                planned_route = router.choose(messages, force_tier=force_tier)
+                call_start = time.perf_counter()
                 try:
                     route, _, answer, row = service.run(
                         messages,
@@ -126,7 +128,42 @@ def run_eval(
                         check_daily_cap=False,
                     )
                 except Exception as exc:
-                    print(f"  [{idx:02d}/{len(tasks)}] {task['id']} CALL FAILED: {type(exc).__name__}")
+                    elapsed_ms = round((time.perf_counter() - call_start) * 1000)
+                    err_name = type(exc).__name__
+                    print(f"  [{idx:02d}/{len(tasks)}] {task['id']} ({task['level']:6s}) {planned_route.tier:8s} FAIL  CALL FAILED: {err_name}  {elapsed_ms}ms")
+                    completed += 1
+                    record = {
+                        "run_id": run_id,
+                        "strategy": strategy,
+                        "task_id": task["id"],
+                        "level": task["level"],
+                        "tier": planned_route.tier,
+                        "rule_id": planned_route.rule_id,
+                        "model": planned_route.model,
+                        "passed": False,
+                        "score": 0.0,
+                        "cost_usd": 0.0,
+                        "judge_cost_usd": 0.0,
+                        "latency_ms": elapsed_ms,
+                        "method": "call_error",
+                        "reason": err_name,
+                        "answer": "",
+                    }
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    fh.flush()
+                    if save_db and run_id is not None:
+                        database.log_eval_result({
+                            "run_id": run_id,
+                            "task_id": task["id"],
+                            "model": record["model"],
+                            "passed": False,
+                            "score": 0.0,
+                            "cost_usd": 0.0,
+                            "judge_cost_usd": 0.0,
+                            "latency_ms": elapsed_ms,
+                        })
+                    if delay_sec > 0 and idx < len(tasks):
+                        time.sleep(delay_sec)
                     continue
 
                 if delay_sec > 0 and not external_judge and task["check"]["type"] == "rubric":

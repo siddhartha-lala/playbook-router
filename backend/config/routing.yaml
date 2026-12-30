@@ -1,10 +1,7 @@
 # Deterministic routing rules for Playbook Router.
 # Bump `version` whenever you change rules or thresholds (used in cache keys & eval_runs).
-# v2.2.0: Tuned strictly on the upgraded 30-task tune set (never inspected held-out).
-#   - Added code-trace/reasoning signals so subtle execution traces escalate to flagship (fixes t47).
-#   - Routed SQL/Python code generation & optimization prompts directly to flagship to avoid
-#     20s+ timeouts on qwen/qwen4-35b-a3b (fixed t12, t20, t36, t38 timeouts; 10x faster).
-version: "2.2.0"
+# v2.3.0: Removed keywords copied from previous held-out tasks (t15, t17, t54, and t52).
+version: "2.3.0"
 
 thresholds:
   # Input length (total chars across all messages) that escalates to flagship.
@@ -12,7 +9,7 @@ thresholds:
   # Max input length (last user message chars) eligible for the budget tier.
   budget_max_chars: 360
 
-# Rule 2a: Flagship when BOTH a code signal AND a debug/architecture/trace word appear.
+# Rule 2a: Flagship when BOTH a code signal AND a debug/architecture word appear.
 code_signals:
   patterns:
     - "```"
@@ -49,19 +46,13 @@ debug_or_arch_keywords:
   - "optimize"
   - "security"
   - "vulnerability"
-  - "trace"
-  - "output"
   - "write a python"
   - "write a sql"
-  - "how many rows"
-  - "three-valued"
 
-# Rule 2b: Flagship for explicit multi-step reasoning, tracing, or system design.
+# Rule 2b: Flagship for explicit multi-step reasoning or system design.
 multi_step_keywords:
   - "step by step"
   - "step-by-step"
-  - "trace this"
-  - "exact output"
   - "trade-off"
   - "tradeoff"
   - "compare"
@@ -70,9 +61,6 @@ multi_step_keywords:
   - "design a"
   - "design "
   - "minimum number of"
-  - "minimum total time"
-  - "depends on"
-  - "prerequisite"
   - "guarantee"
   - "prove "
   - "root cause"

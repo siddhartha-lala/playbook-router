@@ -3,6 +3,7 @@ import gsap from "gsap";
 import { Check, Copy, Loader2, Plus, RotateCcw, SendHorizontal, Trash2 } from "lucide-react";
 import { ApiError, fmtMs, fmtTime, fmtUsd, sendRoute } from "../api";
 import type { ChatMessage, ChatThread, StoredChatMessage, Tier } from "../types";
+import { SafeMarkdown } from "./SafeMarkdown";
 
 const THREADS_STORAGE_KEY = "playbook_router_chat_threads_v1";
 
@@ -394,7 +395,11 @@ export function PlaygroundTab({
                   </div>
 
                   <div className={`msg-bubble ${m.role} ${m.error ? "error" : ""}`}>
-                    {m.content}
+                    {m.role === "assistant" && !m.error ? (
+                      <SafeMarkdown content={m.content} />
+                    ) : (
+                      m.content
+                    )}
                   </div>
 
                   {m.role === "user" && (
