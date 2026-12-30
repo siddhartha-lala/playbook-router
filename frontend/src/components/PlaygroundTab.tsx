@@ -507,6 +507,7 @@ export function PlaygroundTab({
                   name="force_tier"
                   aria-label="Force tier"
                   className="select select-compact"
+                  disabled={demo}
                   value={forceTier}
                   onChange={(e) => setForceTier(e.target.value as "" | Tier)}
                 >
@@ -520,6 +521,7 @@ export function PlaygroundTab({
                     id="chat-bypass-cache"
                     name="bypass_cache"
                     type="checkbox"
+                    disabled={demo}
                     checked={bypassCache}
                     onChange={(e) => setBypassCache(e.target.checked)}
                   />

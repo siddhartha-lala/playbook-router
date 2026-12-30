@@ -43,7 +43,6 @@ export default function App() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [authConfig, setAuthConfig] = useState<AuthPublicConfig | null>(null);
-  const [demoMode, setDemoMode] = useState(false);
   const [authToken, setAuthToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem(SESSION_STORAGE_KEY) || "";
@@ -51,14 +50,22 @@ export default function App() {
       return "";
     }
   });
+  const [demoMode, setDemoMode] = useState<boolean>(() => {
+    try {
+      return !sessionStorage.getItem(SESSION_STORAGE_KEY);
+    } catch {
+      return true;
+    }
+  });
+  const [showLogin, setShowLogin] = useState(false);
   const [authMode, setAuthMode] = useState<"key" | "google">("key");
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [draftKey, setDraftKey] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
-  const [stats, setStats] = useState<StatsResponse | null>(null);
-  const [evals, setEvals] = useState<EvalsResponse | null>(null);
+  const [stats, setStats] = useState<StatsResponse | null>(() => (demoMode ? DEMO_STATS : null));
+  const [evals, setEvals] = useState<EvalsResponse | null>(() => (demoMode ? DEMO_EVALS : null));
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -75,7 +82,7 @@ export default function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
 
-  const lockConsole = useCallback(async (message?: string) => {
+  const lockConsole = useCallback(async (message?: string, openLogin = false) => {
     if (supabaseRef.current) {
       try {
         await supabaseRef.current.auth.signOut();
@@ -83,12 +90,13 @@ export default function App() {
         // ignore signOut errors
       }
     }
-    setDemoMode(false);
     setAuthToken("");
     setUserEmail(null);
     setAuthMode("key");
-    setStats(null);
-    setEvals(null);
+    setDemoMode(true);
+    setStats(DEMO_STATS);
+    setEvals(DEMO_EVALS);
+    setShowLogin(openLogin || Boolean(message));
     setAuthError(message ?? null);
     try {
       sessionStorage.removeItem(SESSION_STORAGE_KEY);
@@ -98,6 +106,7 @@ export default function App() {
   }, []);
 
   function enterDemoMode() {
+    setShowLogin(false);
     setDemoMode(true);
     setAuthError(null);
     setLoadError(null);
@@ -120,6 +129,7 @@ export default function App() {
 
       const { data } = await sb.auth.getSession();
       if (active && data.session?.access_token) {
+        setShowLogin(false);
         setDemoMode(false);
         setAuthMode("google");
         setUserEmail(data.session.user.email ?? null);
@@ -129,6 +139,7 @@ export default function App() {
       const sub = sb.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
         if (session?.access_token) {
+          setShowLogin(false);
           setDemoMode(false);
           setAuthMode("google");
           setUserEmail(session.user.email ?? null);
@@ -161,7 +172,7 @@ export default function App() {
             err.status === 403
               ? "This Google account is not in ALLOWED_EMAILS."
               : "Invalid gateway key or expired session. Please sign in again.";
-          void lockConsole(msg);
+          void lockConsole(msg, true);
           return false;
         }
         setLoadError(err instanceof Error ? err.message : "Failed to load dashboard data");
@@ -207,7 +218,7 @@ export default function App() {
       );
       return () => mm.revert();
     },
-    { scope: rootRef, dependencies: [tab, demoMode, Boolean(stats), Boolean(authToken)], revertOnUpdate: true },
+    { scope: rootRef, dependencies: [tab, demoMode, showLogin, Boolean(stats), Boolean(authToken)], revertOnUpdate: true },
   );
 
   function switchTab(next: Tab) {
@@ -236,6 +247,7 @@ export default function App() {
     setAuthError(null);
     const ok = await loadAll(trimmed);
     if (ok) {
+      setShowLogin(false);
       setDemoMode(false);
       setAuthMode("key");
       setUserEmail(null);
@@ -249,13 +261,13 @@ export default function App() {
     }
   }
 
-  const isUnlocked = demoMode || (Boolean(authToken) && (Boolean(stats) || Boolean(loadError)));
+  const showingLoginScreen = showLogin || (!demoMode && !authToken);
 
   return (
     <ReactLenis root options={{ autoRaf: true, respectReducedMotion: true, lerp: 0.1, allowNestedScroll: true }}>
       <ScrollSync />
       <div ref={rootRef}>
-        {!isUnlocked ? (
+        {showingLoginScreen ? (
           <div className="gate-wrap">
             <button
               type="button"
@@ -402,11 +414,11 @@ export default function App() {
                     Refresh
                   </button>
                 )}
-                <button type="button" className="btn" onClick={() => void lockConsole()}>
+                <button type="button" className="btn btn-primary" onClick={() => (demoMode ? setShowLogin(true) : void lockConsole())}>
                   {demoMode ? (
                     <>
                       <KeyRound size={12} />
-                      Sign in
+                      Login
                     </>
                   ) : authMode === "google" ? (
                     <>
@@ -431,7 +443,7 @@ export default function App() {
               <PlaygroundTab
                 gatewayKey={authToken}
                 demo={demoMode}
-                onUnauthorized={() => void lockConsole("Session rejected (401/403). Please sign in again.")}
+                onUnauthorized={() => void lockConsole("Session rejected (401/403). Please sign in again.", true)}
                 onSuccess={() => void loadAll(authToken)}
               />
             )}
