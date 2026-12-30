@@ -1,5 +1,39 @@
 export type Tier = "budget" | "mid" | "flagship";
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatTurnMeta {
+  tier: Tier;
+  model: string;
+  rule_id: string;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  saved_by_routing_usd: number | null;
+  saved_by_cache_usd: number | null;
+  latency_ms: number;
+  cache_hit: boolean;
+}
+
+export interface StoredChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  timestamp: string;
+  meta?: ChatTurnMeta;
+  error?: string;
+}
+
+export interface ChatThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messages: StoredChatMessage[];
+}
+
 export interface ModelMeta {
   model: string;
   provider: string;
@@ -86,16 +120,6 @@ export interface EvalsResponse {
   runs: EvalRun[];
 }
 
-export interface RouteResponse {
+export interface RouteResponse extends ChatTurnMeta {
   answer: string;
-  tier: Tier;
-  model: string;
-  rule_id: string;
-  input_tokens: number | null;
-  output_tokens: number | null;
-  cost_usd: number | null;
-  saved_by_routing_usd: number | null;
-  saved_by_cache_usd: number | null;
-  latency_ms: number;
-  cache_hit: boolean;
 }

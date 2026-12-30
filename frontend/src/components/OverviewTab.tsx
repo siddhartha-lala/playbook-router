@@ -10,22 +10,41 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { Theme } from "../App";
 import { fmtMs, fmtTime, fmtUsd } from "../api";
 import type { StatsResponse } from "../types";
 
-const TIER_COLORS: Record<string, string> = {
-  budget: "#166534",
-  mid: "#334155",
-  flagship: "#c2410c",
-};
-
-const TOOLTIP_STYLE = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #141413",
-  borderRadius: "2px",
-  fontSize: "12px",
-  color: "#141413",
-};
+function palette(theme: Theme) {
+  return theme === "dark"
+    ? {
+        budget: "#4ade80",
+        mid: "#94a3b8",
+        flagship: "#ea6a38",
+        cache: "#38bdf8",
+        grid: "#2e2e29",
+        axis: "#ecebe6",
+        tick: "#9a978d",
+        ruleBar: "#ecebe6",
+        pieStroke: "#181816",
+        tooltipBg: "#181816",
+        tooltipBorder: "#ecebe6",
+        tooltipText: "#ecebe6",
+      }
+    : {
+        budget: "#166534",
+        mid: "#334155",
+        flagship: "#c2410c",
+        cache: "#0369a1",
+        grid: "#d5d2c9",
+        axis: "#141413",
+        tick: "#737067",
+        ruleBar: "#141413",
+        pieStroke: "#ffffff",
+        tooltipBg: "#ffffff",
+        tooltipBorder: "#141413",
+        tooltipText: "#141413",
+      };
+}
 
 function tierBadgeClass(tier: string): string {
   if (tier === "budget") return "badge badge-budget";
@@ -34,7 +53,21 @@ function tierBadgeClass(tier: string): string {
   return "badge badge-neutral";
 }
 
-export function OverviewTab({ stats }: { stats: StatsResponse }) {
+export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: Theme }) {
+  const c = palette(theme);
+  const tierColor: Record<string, string> = {
+    budget: c.budget,
+    mid: c.mid,
+    flagship: c.flagship,
+  };
+  const tooltipStyle = {
+    backgroundColor: c.tooltipBg,
+    border: `1px solid ${c.tooltipBorder}`,
+    borderRadius: "2px",
+    fontSize: "12px",
+    color: c.tooltipText,
+  };
+
   const capPct =
     stats.daily_cap_usd > 0
       ? Math.min(100, (stats.today_live_spend_usd / stats.daily_cap_usd) * 100)
@@ -48,7 +81,7 @@ export function OverviewTab({ stats }: { stats: StatsResponse }) {
         <span>
           Live traffic only (<span className="mono">source = &apos;live&apos;</span>). Eval runs are excluded.
           Costs and counterfactual savings are estimated at paid-tier reference rates (free-tier billed spend is
-          $0).
+          $0). Stored persistently in Supabase Postgres.
         </span>
       </div>
 
@@ -112,27 +145,27 @@ export function OverviewTab({ stats }: { stats: StatsResponse }) {
             <span className="panel-sub">Spend, routing savings, and cache savings</span>
           </div>
           {stats.daily.length === 0 ? (
-            <div className="empty-box">No live requests yet. Send a call in Playground to populate charts.</div>
+            <div className="empty-box">No live requests yet. Send a message in Playground to populate charts.</div>
           ) : (
             <div className="chart-box">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={stats.daily} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" vertical={false} />
-                  <XAxis dataKey="date" stroke="#76736a" fontSize={11} tickLine={false} axisLine={{ stroke: "#141413" }} />
+                  <CartesianGrid strokeDasharray="2 2" stroke={c.grid} vertical={false} />
+                  <XAxis dataKey="date" stroke={c.tick} fontSize={11} tickLine={false} axisLine={{ stroke: c.axis }} />
                   <YAxis
-                    stroke="#76736a"
+                    stroke={c.tick}
                     fontSize={11}
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(v) => `$${Number(v).toFixed(4)}`}
                   />
                   <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
+                    contentStyle={tooltipStyle}
                     formatter={(value: number, name: string) => [fmtUsd(value, 6), name]}
                   />
-                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill="#c2410c" />
-                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill="#166534" />
-                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill="#0369a1" />
+                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill={c.flagship} />
+                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill={c.budget} />
+                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill={c.cache} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -158,14 +191,14 @@ export function OverviewTab({ stats }: { stats: StatsResponse }) {
                       innerRadius={44}
                       outerRadius={68}
                       paddingAngle={2}
-                      stroke="#ffffff"
+                      stroke={c.pieStroke}
                       strokeWidth={1.5}
                     >
                       {activeTierMix.map((entry) => (
-                        <Cell key={entry.tier} fill={TIER_COLORS[entry.tier] ?? "#76736a"} />
+                        <Cell key={entry.tier} fill={tierColor[entry.tier] ?? c.tick} />
                       ))}
                     </Pie>
-                    <Tooltip contentStyle={TOOLTIP_STYLE} />
+                    <Tooltip contentStyle={tooltipStyle} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -173,7 +206,7 @@ export function OverviewTab({ stats }: { stats: StatsResponse }) {
                 {stats.tier_mix.map((t) => (
                   <div key={t.tier} className="legend-row">
                     <div className="legend-left">
-                      <span className="dot" style={{ background: TIER_COLORS[t.tier] ?? "#76736a" }} />
+                      <span className="dot" style={{ background: tierColor[t.tier] ?? c.tick }} />
                       <span className="mono">{t.tier}</span>
                     </div>
                     <span className="mono" style={{ color: "var(--ink-secondary)" }}>
@@ -203,19 +236,19 @@ export function OverviewTab({ stats }: { stats: StatsResponse }) {
                   layout="vertical"
                   margin={{ top: 4, right: 16, left: 10, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" horizontal={false} />
-                  <XAxis type="number" allowDecimals={false} stroke="#76736a" fontSize={11} tickLine={false} />
+                  <CartesianGrid strokeDasharray="2 2" stroke={c.grid} horizontal={false} />
+                  <XAxis type="number" allowDecimals={false} stroke={c.tick} fontSize={11} tickLine={false} />
                   <YAxis
                     type="category"
                     dataKey="rule_id"
                     width={145}
-                    stroke="#4e4c46"
+                    stroke={c.tick}
                     fontSize={11}
                     tickLine={false}
-                    axisLine={{ stroke: "#141413" }}
+                    axisLine={{ stroke: c.axis }}
                   />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Bar dataKey="count" name="Requests" fill="#141413" />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Bar dataKey="count" name="Requests" fill={c.ruleBar} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

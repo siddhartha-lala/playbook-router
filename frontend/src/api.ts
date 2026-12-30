@@ -1,4 +1,4 @@
-import type { EvalsResponse, RouteResponse, StatsResponse, Tier } from "./types";
+import type { ChatMessage, EvalsResponse, RouteResponse, StatsResponse, Tier } from "./types";
 
 export class ApiError extends Error {
   status: number;
@@ -42,13 +42,13 @@ export function fetchEvals(key: string): Promise<EvalsResponse> {
 export function sendRoute(
   key: string,
   payload: {
-    prompt: string;
+    messages: ChatMessage[];
     force_tier: Tier | null;
     bypass_cache: boolean;
   },
 ): Promise<RouteResponse> {
   const body: Record<string, unknown> = {
-    messages: [{ role: "user", content: payload.prompt }],
+    messages: payload.messages,
     bypass_cache: payload.bypass_cache,
     max_tokens: 1024,
   };

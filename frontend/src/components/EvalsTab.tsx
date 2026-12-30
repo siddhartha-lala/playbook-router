@@ -9,22 +9,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { Theme } from "../App";
 import { fmtMs, fmtTime, fmtUsd } from "../api";
 import type { EvalRun, EvalsResponse } from "../types";
-
-const STRAT_COLORS: Record<string, string> = {
-  "always-budget": "#166534",
-  router: "#334155",
-  "always-flagship": "#c2410c",
-};
-
-const TOOLTIP_STYLE = {
-  backgroundColor: "#ffffff",
-  border: "1px solid #141413",
-  borderRadius: "2px",
-  fontSize: "12px",
-  color: "#141413",
-};
 
 function latestByStrategy(runs: EvalRun[]): EvalRun[] {
   const seen = new Set<string>();
@@ -39,7 +26,49 @@ function latestByStrategy(runs: EvalRun[]): EvalRun[] {
   return picks.sort((a, b) => order.indexOf(a.strategy) - order.indexOf(b.strategy));
 }
 
-export function EvalsTab({ evals }: { evals: EvalsResponse }) {
+export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme }) {
+  const c =
+    theme === "dark"
+      ? {
+          budget: "#4ade80",
+          router: "#94a3b8",
+          flagship: "#ea6a38",
+          judge: "#38bdf8",
+          modelBar: "#ecebe6",
+          grid: "#2e2e29",
+          axis: "#ecebe6",
+          tick: "#9a978d",
+          tooltipBg: "#181816",
+          tooltipBorder: "#ecebe6",
+          tooltipText: "#ecebe6",
+        }
+      : {
+          budget: "#166534",
+          router: "#334155",
+          flagship: "#c2410c",
+          judge: "#0369a1",
+          modelBar: "#141413",
+          grid: "#d5d2c9",
+          axis: "#141413",
+          tick: "#737067",
+          tooltipBg: "#ffffff",
+          tooltipBorder: "#141413",
+          tooltipText: "#141413",
+        };
+
+  const stratColors: Record<string, string> = {
+    "always-budget": c.budget,
+    router: c.router,
+    "always-flagship": c.flagship,
+  };
+  const tooltipStyle = {
+    backgroundColor: c.tooltipBg,
+    border: `1px solid ${c.tooltipBorder}`,
+    borderRadius: "2px",
+    fontSize: "12px",
+    color: c.tooltipText,
+  };
+
   const hasHeldout = evals.runs.some((r) => r.split === "heldout");
   const [split, setSplit] = useState<"heldout" | "tune" | "all">(hasHeldout ? "heldout" : "all");
 
@@ -71,7 +100,9 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
             </button>
           ))}
         </div>
-        <span className="panel-sub mono">{filtered.length} run{filtered.length === 1 ? "" : "s"}</span>
+        <span className="panel-sub mono">
+          {filtered.length} run{filtered.length === 1 ? "" : "s"}
+        </span>
       </div>
 
       {routerRun && flagshipRun && savingsPct !== null && (
@@ -109,13 +140,13 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
               <div className="chart-box">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={latest} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" vertical={false} />
-                    <XAxis dataKey="strategy" stroke="#4e4c46" fontSize={11} tickLine={false} axisLine={{ stroke: "#141413" }} />
-                    <YAxis domain={[0, 100]} stroke="#76736a" fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: number) => [`${v}%`, "Pass rate"]} />
+                    <CartesianGrid strokeDasharray="2 2" stroke={c.grid} vertical={false} />
+                    <XAxis dataKey="strategy" stroke={c.tick} fontSize={11} tickLine={false} axisLine={{ stroke: c.axis }} />
+                    <YAxis domain={[0, 100]} stroke={c.tick} fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => [`${v}%`, "Pass rate"]} />
                     <Bar dataKey="pass_rate_pct">
                       {latest.map((entry) => (
-                        <Cell key={entry.strategy} fill={STRAT_COLORS[entry.strategy] ?? "#76736a"} />
+                        <Cell key={entry.strategy} fill={stratColors[entry.strategy] ?? c.tick} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -131,17 +162,17 @@ export function EvalsTab({ evals }: { evals: EvalsResponse }) {
               <div className="chart-box">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={latest} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="2 2" stroke="#d5d2c9" vertical={false} />
-                    <XAxis dataKey="strategy" stroke="#4e4c46" fontSize={11} tickLine={false} axisLine={{ stroke: "#141413" }} />
+                    <CartesianGrid strokeDasharray="2 2" stroke={c.grid} vertical={false} />
+                    <XAxis dataKey="strategy" stroke={c.tick} fontSize={11} tickLine={false} axisLine={{ stroke: c.axis }} />
                     <YAxis
-                      stroke="#76736a"
+                      stroke={c.tick}
                       fontSize={11}
                       tickLine={false}
                       tickFormatter={(v) => `$${Number(v).toFixed(3)}`}
                     />
-                    <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v: number, name: string) => [fmtUsd(v, 5), name]} />
-                    <Bar dataKey="model_cost_usd" stackId="c" name="Model $" fill="#141413" />
-                    <Bar dataKey="judge_cost_usd" stackId="c" name="Judge $" fill="#0369a1" />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(v: number, name: string) => [fmtUsd(v, 5), name]} />
+                    <Bar dataKey="model_cost_usd" stackId="c" name="Model $" fill={c.modelBar} />
+                    <Bar dataKey="judge_cost_usd" stackId="c" name="Judge $" fill={c.judge} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
