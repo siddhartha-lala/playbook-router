@@ -162,6 +162,8 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                   />
                   <Tooltip
                     contentStyle={tooltipStyle}
+                    itemStyle={{ color: c.tooltipText }}
+                    labelStyle={{ color: c.tooltipText }}
                     formatter={(value: number, name: string) => [fmtUsd(value, 6), name]}
                   />
                   <Legend wrapperStyle={{ fontSize: 11, fontFamily: "var(--mono)" }} iconType="square" iconSize={8} />
@@ -200,7 +202,11 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                         <Cell key={entry.tier} fill={tierColor[entry.tier] ?? c.tick} />
                       ))}
                     </Pie>
-                    <Tooltip contentStyle={tooltipStyle} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      itemStyle={{ color: c.tooltipText }}
+                      labelStyle={{ color: c.tooltipText }}
+                    />
                   </PieChart>
                 </ResponsiveContainer>
               </div>

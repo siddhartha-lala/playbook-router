@@ -463,6 +463,8 @@ export function PlaygroundTab({
           <div className="chat-composer-inner">
             <div className="chat-composer-box">
               <textarea
+                id="chat-draft-input"
+                name="prompt"
                 ref={textareaRef}
                 className="chat-input"
                 rows={1}
@@ -487,6 +489,8 @@ export function PlaygroundTab({
             <div className="chat-composer-meta">
               <div className="chat-controls">
                 <select
+                  id="chat-force-tier"
+                  name="force_tier"
                   aria-label="Force tier"
                   className="select select-compact"
                   value={forceTier}
@@ -499,6 +503,8 @@ export function PlaygroundTab({
                 </select>
                 <label className="toggle-compact">
                   <input
+                    id="chat-bypass-cache"
+                    name="bypass_cache"
                     type="checkbox"
                     checked={bypassCache}
                     onChange={(e) => setBypassCache(e.target.checked)}

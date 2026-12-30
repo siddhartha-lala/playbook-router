@@ -144,7 +144,12 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
                     <CartesianGrid strokeDasharray="2 2" stroke={c.grid} vertical={false} />
                     <XAxis dataKey="strategy" stroke={c.tick} fontSize={11} tickLine={false} axisLine={{ stroke: c.axis }} />
                     <YAxis domain={[0, 100]} stroke={c.tick} fontSize={11} tickFormatter={(v) => `${v}%`} tickLine={false} />
-                    <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => [`${v}%`, "Pass rate"]} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      itemStyle={{ color: c.tooltipText }}
+                      labelStyle={{ color: c.tooltipText }}
+                      formatter={(v: number) => [`${v}%`, "Pass rate"]}
+                    />
                     <Bar dataKey="pass_rate_pct" maxBarSize={60}>
                       {latest.map((entry) => (
                         <Cell key={entry.strategy} fill={stratColors[entry.strategy] ?? c.tick} />
@@ -171,7 +176,12 @@ export function EvalsTab({ evals, theme }: { evals: EvalsResponse; theme: Theme 
                       tickLine={false}
                       tickFormatter={(v) => `$${Number(v).toFixed(3)}`}
                     />
-                    <Tooltip contentStyle={tooltipStyle} formatter={(v: number, name: string) => [fmtUsd(v, 5), name]} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      itemStyle={{ color: c.tooltipText }}
+                      labelStyle={{ color: c.tooltipText }}
+                      formatter={(v: number, name: string) => [fmtUsd(v, 5), name]}
+                    />
                     <Legend wrapperStyle={{ fontSize: 11, fontFamily: "var(--mono)" }} iconType="square" iconSize={8} />
                     <Bar dataKey="model_cost_usd" stackId="c" name="Model $" fill={c.modelBar} maxBarSize={60} />
                     <Bar dataKey="judge_cost_usd" stackId="c" name="Judge $" fill={c.judge} maxBarSize={60} />
