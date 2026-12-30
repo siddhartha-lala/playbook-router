@@ -6,25 +6,29 @@ import type { ChatMessage, ChatThread, StoredChatMessage, Tier } from "../types"
 
 const THREADS_STORAGE_KEY = "playbook_router_chat_threads_v1";
 
-const STARTERS: { label: string; expectedTier: Tier; prompt: string }[] = [
+const STARTERS: { label: string; preview: string; expectedTier: Tier; prompt: string }[] = [
   {
     label: "Grammar fix",
+    preview: "Fix the grammar and return only the corrected sentence.",
     expectedTier: "budget",
     prompt: "Fix the grammar. Reply with only the corrected sentence: She don't likes apples.",
   },
   {
     label: "HTTP caching overview",
+    preview: "Short overview of how HTTP caching headers work.",
     expectedTier: "mid",
     prompt: "Write a short overview of how HTTP caching headers work.",
   },
   {
     label: "Python mutable default bug",
+    preview: "Debug a Python function that shares mutable default state across calls.",
     expectedTier: "flagship",
     prompt:
       "This Python function gives wrong results across calls. Explain why and fix it:\n```python\ndef add(item, bag=[]):\n    bag.append(item)\n    return bag\n```",
   },
   {
     label: "Distributed rate limiter",
+    preview: "Design rate limiting across three servers: algorithm, shared state, and failure mode.",
     expectedTier: "flagship",
     prompt:
       "Design rate limiting for an API running on three servers. Cover the algorithm, where state lives, and what happens if that store fails.",
@@ -70,10 +74,12 @@ export function PlaygroundTab({
   gatewayKey,
   onUnauthorized,
   onSuccess,
+  demo = false,
 }: {
   gatewayKey: string;
   onUnauthorized: () => void;
   onSuccess: () => void;
+  demo?: boolean;
 }) {
   const [threads, setThreads] = useState<ChatThread[]>(loadThreads);
   const [activeId, setActiveId] = useState<string | null>(() => loadThreads()[0]?.id ?? null);
@@ -151,6 +157,7 @@ export function PlaygroundTab({
   }
 
   async function sendMessage(textOverride?: string, historyOverride?: ChatMessage[]) {
+    if (demo) return;
     const content = (textOverride ?? draft).trim();
     if (!content || loading) return;
 
@@ -266,7 +273,7 @@ export function PlaygroundTab({
       {/* Left Sidebar — Local Conversation History */}
       <aside className="chat-sidebar">
         <div className="chat-sidebar-head">
-          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={startNewChat}>
+          <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={startNewChat} disabled={demo}>
             <Plus size={13} />
             New chat
           </button>
@@ -359,13 +366,15 @@ export function PlaygroundTab({
                     key={s.label}
                     type="button"
                     className="starter-card"
+                    title={s.prompt}
+                    disabled={demo}
                     onClick={() => void sendMessage(s.prompt)}
                   >
                     <div className="starter-head">
                       <span className="starter-label">{s.label}</span>
                       <span className={tierBadgeClass(s.expectedTier)}>{s.expectedTier}</span>
                     </div>
-                    <div className="starter-prompt">{s.prompt}</div>
+                    <div className="starter-prompt">{s.preview}</div>
                   </button>
                 ))}
               </div>
@@ -468,18 +477,23 @@ export function PlaygroundTab({
                 ref={textareaRef}
                 className="chat-input"
                 rows={1}
+                disabled={demo}
                 value={draft}
                 onChange={(e) => {
                   setDraft(e.target.value);
                   autoResize(e.target);
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask anything non-confidential… (Enter to send, Shift+Enter for newline)"
+                placeholder={
+                  demo
+                    ? "Unlock with GATEWAY_KEY to send live requests"
+                    : "Ask anything non-confidential… (Enter to send, Shift+Enter for newline)"
+                }
               />
               <button
                 type="button"
                 className="btn btn-primary btn-icon"
-                disabled={loading || !draft.trim()}
+                disabled={demo || loading || !draft.trim()}
                 onClick={() => void sendMessage()}
                 aria-label="Send message"
               >

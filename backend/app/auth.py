@@ -27,13 +27,17 @@ def google_auth_public_config() -> dict:
 
 
 def _verify_supabase_token(token: str) -> str | None:
-    """Return verified email if token is a valid Supabase Auth JWT, else None."""
+    """Return verified email only if token is a valid Supabase Auth JWT from Google."""
     # Lazy import avoids initializing Supabase client during simple API-key tests.
     from .db import client
 
     resp = client().auth.get_user(token)
     user = getattr(resp, "user", None)
     if user is None:
+        return None
+    app_meta = getattr(user, "app_metadata", None) or {}
+    provider = str(app_meta.get("provider") or "").strip().lower()
+    if provider != "google":
         return None
     email = (getattr(user, "email", None) or "").strip().lower()
     return email or None

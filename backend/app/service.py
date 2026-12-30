@@ -22,6 +22,7 @@ DEFAULT_DAILY_CAP_USD = 1.0
 MAX_RATE_LIMIT_RETRIES = 2
 MAX_RETRY_AFTER_SEC = 60.0
 DEFAULT_RETRY_AFTER_SEC = 10.0
+FLAGSHIP_MIN_MAX_TOKENS = 2048
 
 
 class ModelCallFailed(Exception):
@@ -116,7 +117,13 @@ def run(
             resp_model = hit["model"]
             in_tok = hit.get("input_tokens")
             out_tok = hit.get("output_tokens")
-            money = costs.calculate_savings(resp_model, in_tok, out_tok, cache_hit=True)
+            money = costs.calculate_savings(
+                resp_model,
+                in_tok,
+                out_tok,
+                fallback_model=route.model,
+                cache_hit=True,
+            )
             row = {
                 "source": source,
                 "prompt_hash": prompt_hash,
@@ -176,8 +183,12 @@ def run(
                 "cache_hit": False,
             }
             start = time.perf_counter()
+            call_settings = dict(settings)
+            if current_tier == "flagship":
+                # Flagship thinking tokens count toward output, so guarantee headroom to avoid truncation.
+                call_settings["max_tokens"] = max(int(call_settings.get("max_tokens") or 0), FLAGSHIP_MIN_MAX_TOKENS)
             try:
-                completion = gateway.complete(current_model, messages, **settings)
+                completion = gateway.complete(current_model, messages, **call_settings)
                 answer = (completion.choices[0].message.content or "") if completion.choices else ""
                 latency_ms = _ms(start)
                 break
@@ -205,6 +216,10 @@ def run(
         if completion is not None:
             break
 
+        # Never fall back to another tier during evals so tier measurements stay pure.
+        if source == "eval":
+            raise ModelCallFailed(type(last_exc).__name__ if last_exc else "ModelCallFailed") from last_exc
+
         next_tier = router.next_tier_up(current_tier)
         if next_tier is None:
             raise ModelCallFailed(type(last_exc).__name__ if last_exc else "ModelCallFailed") from last_exc
@@ -221,6 +236,7 @@ def run(
         response_model,
         input_tokens,
         output_tokens,
+        fallback_model=current_model,
         cache_hit=False,
     )
     row = {

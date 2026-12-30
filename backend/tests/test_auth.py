@@ -78,8 +78,25 @@ def test_supabase_jwt_invalid_returns_401(client, monkeypatch):
 
 def test_verify_supabase_token_shape(monkeypatch):
     fake_client = SimpleNamespace(
-        auth=SimpleNamespace(get_user=lambda _t: SimpleNamespace(user=SimpleNamespace(email="Owner@Example.com")))
+        auth=SimpleNamespace(
+            get_user=lambda _t: SimpleNamespace(
+                user=SimpleNamespace(email="Owner@Example.com", app_metadata={"provider": "google"})
+            )
+        )
     )
     import app.db as db_mod
     monkeypatch.setattr(db_mod, "client", lambda: fake_client)
     assert auth._verify_supabase_token("tok") == "owner@example.com"
+
+
+def test_verify_supabase_token_rejects_non_google_provider(monkeypatch):
+    fake_client = SimpleNamespace(
+        auth=SimpleNamespace(
+            get_user=lambda _t: SimpleNamespace(
+                user=SimpleNamespace(email="owner@example.com", app_metadata={"provider": "email"})
+            )
+        )
+    )
+    import app.db as db_mod
+    monkeypatch.setattr(db_mod, "client", lambda: fake_client)
+    assert auth._verify_supabase_token("tok") is None

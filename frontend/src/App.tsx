@@ -4,17 +4,19 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { ReactLenis, useLenis } from "lenis/react";
-import { KeyRound, Lock, LogOut, Moon, RefreshCw, Route, Sun } from "lucide-react";
+import { Eye, Github, KeyRound, Lock, LogOut, Moon, RefreshCw, Route, Sun } from "lucide-react";
 import { ApiError, fetchAuthConfig, fetchEvals, fetchStats, type AuthPublicConfig } from "./api";
 import { EvalsTab } from "./components/EvalsTab";
 import { OverviewTab } from "./components/OverviewTab";
 import { PlaygroundTab } from "./components/PlaygroundTab";
+import { DEMO_EVALS, DEMO_STATS } from "./demoSnapshot";
 import type { EvalsResponse, StatsResponse } from "./types";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 const SESSION_STORAGE_KEY = "playbook_router_gateway_key";
 const THEME_STORAGE_KEY = "playbook_router_theme";
+const GITHUB_REPO_URL = "https://github.com/siddhartha-lala/playbook-router";
 type Tab = "overview" | "evals" | "playground";
 export type Theme = "light" | "dark";
 
@@ -41,6 +43,7 @@ export default function App() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [authConfig, setAuthConfig] = useState<AuthPublicConfig | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [authToken, setAuthToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem(SESSION_STORAGE_KEY) || "";
@@ -80,6 +83,7 @@ export default function App() {
         // ignore signOut errors
       }
     }
+    setDemoMode(false);
     setAuthToken("");
     setUserEmail(null);
     setAuthMode("key");
@@ -93,7 +97,15 @@ export default function App() {
     }
   }, []);
 
-  // Load runtime public auth config (Google OAuth enabled only when backend allowlist + anon key exist).
+  function enterDemoMode() {
+    setDemoMode(true);
+    setAuthError(null);
+    setLoadError(null);
+    setStats(DEMO_STATS);
+    setEvals(DEMO_EVALS);
+    setTab("overview");
+  }
+
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
@@ -108,6 +120,7 @@ export default function App() {
 
       const { data } = await sb.auth.getSession();
       if (active && data.session?.access_token) {
+        setDemoMode(false);
         setAuthMode("google");
         setUserEmail(data.session.user.email ?? null);
         setAuthToken(data.session.access_token);
@@ -116,6 +129,7 @@ export default function App() {
       const sub = sb.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
         if (session?.access_token) {
+          setDemoMode(false);
           setAuthMode("google");
           setUserEmail(session.user.email ?? null);
           setAuthToken(session.access_token);
@@ -160,10 +174,10 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (authToken) {
+    if (authToken && !demoMode) {
       void loadAll(authToken);
     }
-  }, [authToken, loadAll]);
+  }, [authToken, demoMode, loadAll]);
 
   useGSAP(
     () => {
@@ -193,7 +207,7 @@ export default function App() {
       );
       return () => mm.revert();
     },
-    { scope: rootRef, dependencies: [tab, Boolean(stats), Boolean(authToken)], revertOnUpdate: true },
+    { scope: rootRef, dependencies: [tab, demoMode, Boolean(stats), Boolean(authToken)], revertOnUpdate: true },
   );
 
   function switchTab(next: Tab) {
@@ -222,6 +236,7 @@ export default function App() {
     setAuthError(null);
     const ok = await loadAll(trimmed);
     if (ok) {
+      setDemoMode(false);
       setAuthMode("key");
       setUserEmail(null);
       setAuthToken(trimmed);
@@ -234,11 +249,13 @@ export default function App() {
     }
   }
 
+  const isUnlocked = demoMode || (Boolean(authToken) && (Boolean(stats) || Boolean(loadError)));
+
   return (
     <ReactLenis root options={{ autoRaf: true, respectReducedMotion: true, lerp: 0.1, allowNestedScroll: true }}>
       <ScrollSync />
       <div ref={rootRef}>
-        {!authToken || (!stats && !loadError) ? (
+        {!isUnlocked ? (
           <div className="gate-wrap">
             <button
               type="button"
@@ -259,8 +276,8 @@ export default function App() {
               </div>
               <p className="gate-sub">
                 {authConfig?.google_auth_enabled
-                  ? "Sign in with an authorized Google account, or use GATEWAY_KEY for API access."
-                  : "Enter GATEWAY_KEY at runtime to read live routing metrics, benchmark runs, and the chat playground."}
+                  ? "Sign in with an authorized Google account, use GATEWAY_KEY, or explore the read-only demo snapshot."
+                  : "Enter GATEWAY_KEY for live access, or explore the read-only demo snapshot."}
               </p>
 
               {authConfig?.google_auth_enabled && (
@@ -302,11 +319,30 @@ export default function App() {
                 </button>
               </form>
 
+              <button
+                type="button"
+                className="btn btn-full"
+                style={{ marginTop: 8 }}
+                onClick={enterDemoMode}
+              >
+                <Eye size={13} />
+                View Read-Only Demo
+              </button>
+
               {authError && <div className="error-banner">{authError}</div>}
               <p className="gate-note">
                 Keys stay only in this tab&apos;s <span className="mono">sessionStorage</span>. Google OAuth
                 access is restricted to <span className="mono">ALLOWED_EMAILS</span> on the backend.
               </p>
+              <a
+                className="gate-footer-link"
+                href={GITHUB_REPO_URL}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Github size={13} />
+                siddhartha-lala/playbook-router
+              </a>
             </div>
           </div>
         ) : (
@@ -318,22 +354,26 @@ export default function App() {
                 </div>
                 <h1 className="topbar-title">Playbook Router</h1>
                 {stats?.config_version && <span className="version-pill">v{stats.config_version}</span>}
+                {demoMode && <span className="demo-badge">Demo mode</span>}
               </div>
 
               <nav className="tabs" aria-label="Console sections">
                 <button
+                  type="button"
                   className={`tab ${tab === "overview" ? "active" : ""}`}
                   onClick={() => switchTab("overview")}
                 >
                   01 Overview
                 </button>
                 <button
+                  type="button"
                   className={`tab ${tab === "evals" ? "active" : ""}`}
                   onClick={() => switchTab("evals")}
                 >
                   02 Evals
                 </button>
                 <button
+                  type="button"
                   className={`tab ${tab === "playground" ? "active" : ""}`}
                   onClick={() => switchTab("playground")}
                 >
@@ -342,7 +382,7 @@ export default function App() {
               </nav>
 
               <div className="topbar-actions">
-                {userEmail && (
+                {!demoMode && userEmail && (
                   <span className="user-pill" title={userEmail}>
                     {userEmail}
                   </span>
@@ -356,24 +396,41 @@ export default function App() {
                 >
                   {theme === "light" ? <Moon size={13} /> : <Sun size={13} />}
                 </button>
-                <button className="btn" disabled={loading} onClick={() => void loadAll(authToken)}>
-                  <RefreshCw size={12} className={loading ? "spin" : ""} />
-                  Refresh
-                </button>
-                <button className="btn" onClick={() => void lockConsole()}>
-                  {authMode === "google" ? <LogOut size={12} /> : <Lock size={12} />}
-                  {authMode === "google" ? "Sign out" : "Lock"}
+                {!demoMode && (
+                  <button type="button" className="btn" disabled={loading} onClick={() => void loadAll(authToken)}>
+                    <RefreshCw size={12} className={loading ? "spin" : ""} />
+                    Refresh
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => void lockConsole()}>
+                  {demoMode ? (
+                    <>
+                      <KeyRound size={12} />
+                      Sign in
+                    </>
+                  ) : authMode === "google" ? (
+                    <>
+                      <LogOut size={12} />
+                      Sign out
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={12} />
+                      Lock
+                    </>
+                  )}
                 </button>
               </div>
             </header>
 
             {loadError && <div className="error-banner" style={{ marginBottom: 16 }}>{loadError}</div>}
 
-            {tab === "overview" && stats && <OverviewTab stats={stats} theme={theme} />}
+            {tab === "overview" && stats && <OverviewTab stats={stats} theme={theme} demo={demoMode} />}
             {tab === "evals" && evals && <EvalsTab evals={evals} theme={theme} />}
             {tab === "playground" && (
               <PlaygroundTab
                 gatewayKey={authToken}
+                demo={demoMode}
                 onUnauthorized={() => void lockConsole("Session rejected (401/403). Please sign in again.")}
                 onSuccess={() => void loadAll(authToken)}
               />

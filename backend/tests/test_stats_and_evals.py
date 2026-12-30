@@ -112,7 +112,7 @@ def test_stats_endpoint_returns_model_catalog_and_version(client_and_db):
     res = client.get("/v1/stats", headers=AUTH)
     assert res.status_code == 200
     body = res.json()
-    assert body["config_version"] == "2.1.0"
+    assert body["config_version"] == "2.2.0"
     assert "budget" in body["models"]
     assert body["total_requests"] == 1
     assert body["saved_by_routing_usd"] == pytest.approx(0.00006)
@@ -140,3 +140,5 @@ def test_evals_endpoint_groups_runs_and_levels(client_and_db):
     assert r["judge_cost_usd"] == pytest.approx(0.001)
     assert r["level_breakdown"]["easy"]["passed"] == 1
     assert r["level_breakdown"]["hard"]["passed"] == 0
+    assert list(r["level_breakdown"].keys()) == ["easy", "hard"]
+    assert [t["task_id"] for t in r["tasks"]] == ["t02", "t57"]

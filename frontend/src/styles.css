@@ -377,7 +377,14 @@ body {
   letter-spacing: 0.03em;
   text-transform: uppercase;
   cursor: pointer;
+  outline: none;
+  box-shadow: none;
   transition: color 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.tab:focus-visible {
+  outline: 1.5px solid var(--signal);
+  outline-offset: 2px;
 }
 
 .tab:hover {
@@ -389,6 +396,10 @@ body {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--rule-strong);
+}
+
+.tab.active:hover {
+  background: var(--surface);
 }
 
 .topbar-actions {
@@ -685,9 +696,102 @@ tbody tr:hover {
 
 .headline-text {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.headline-strategies {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.strat-mini {
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  background: var(--bg);
+}
+
+.strat-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  margin-bottom: 4px;
+}
+
+.strat-mini-val {
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.demo-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border: 1px solid var(--signal);
+  background: var(--signal-soft);
+  color: var(--signal-text);
+  border-radius: var(--radius);
+}
+
+.gate-footer-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-secondary);
+  text-decoration: none;
+}
+
+.gate-footer-link:hover {
+  color: var(--ink);
+}
+
+.eval-expand-row td {
+  background: var(--bg);
+  padding: 12px 14px;
+  white-space: normal;
+}
+
+.eval-task-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 6px;
+}
+
+.eval-task-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.eval-row-btn {
+  cursor: pointer;
 }
 
 .filter-row {

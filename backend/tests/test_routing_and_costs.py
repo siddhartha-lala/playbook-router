@@ -123,6 +123,19 @@ def test_unknown_model_price_raises():
         costs.estimate_cost_usd("mystery-model-99", 100, 100)
 
 
+def test_unknown_response_model_falls_back_to_requested_price_with_warning(caplog):
+    with caplog.at_level("WARNING", logger="app.costs"):
+        out = costs.calculate_savings(
+            "gemini-3.1-flash-lite-001",
+            1_000_000,
+            1_000_000,
+            fallback_model="gemini-3.1-flash-lite",
+        )
+    assert out["cost_usd"] == pytest.approx(1.75)
+    assert out["saved_by_routing_usd"] == pytest.approx(5.75)
+    assert any("gemini-3.1-flash-lite-001" in rec.message for rec in caplog.records)
+
+
 # --- Retries, fallback, and spend cap ---
 
 def test_429_retries_same_tier_with_retry_after():
@@ -202,3 +215,47 @@ def test_eval_source_skips_live_daily_cap():
     _, _, _, row = service.run(_msg("Hello"), {}, OkGateway(), db, source="eval")
     assert row["source"] == "eval"
     assert row["status"] == "ok"
+
+
+def test_eval_source_disables_tier_fallback_on_5xx():
+    db = MemDB()
+    calls = []
+
+    class Always503Gateway:
+        def complete(self, model, messages, **settings):
+            calls.append(model)
+            raise InternalServerError("boom", response=_http_response(503), body=None)
+
+    with pytest.raises(service.ModelCallFailed):
+        service.run(
+            _msg("Fix the grammar: He go home."),
+            {},
+            Always503Gateway(),
+            db,
+            source="eval",
+            retry_sleep=lambda _: None,
+        )
+    # Retries once on budget tier, then fails instead of falling back to mid.
+    assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]
+
+
+def test_flagship_raises_max_tokens_headroom():
+    db = MemDB()
+    seen_settings = []
+
+    class CaptureGateway:
+        def complete(self, model, messages, **settings):
+            seen_settings.append((model, settings))
+            return _completion(model=model)
+
+    service.run(_msg("Hello"), {"max_tokens": 512}, CaptureGateway(), db, source="live", force_tier="flagship")
+    assert seen_settings[0][0] == "nvidia/nemotron-3-ultra-550b-a55b"
+    assert seen_settings[0][1]["max_tokens"] >= service.FLAGSHIP_MIN_MAX_TOKENS
+
+
+def test_gateway_default_timeout_is_tightened(monkeypatch):
+    from app import gateway
+    monkeypatch.delenv("MODEL_TIMEOUT_SEC", raising=False)
+    assert gateway.request_timeout_sec() == 20.0
+    monkeypatch.setenv("MODEL_TIMEOUT_SEC", "15")
+    assert gateway.request_timeout_sec() == 15.0

@@ -98,6 +98,16 @@ export interface EvalLevelStats {
   pass_rate_pct: number;
 }
 
+export interface EvalTaskResult {
+  task_id: string;
+  level: string;
+  model: string;
+  passed: boolean;
+  cost_usd: number;
+  judge_cost_usd: number;
+  latency_ms: number | null;
+}
+
 export interface EvalRun {
   id: number;
   time: string | null;
@@ -114,6 +124,7 @@ export interface EvalRun {
   p95_latency_ms: number;
   level_breakdown: Record<string, EvalLevelStats>;
   models: { model: string; count: number }[];
+  tasks?: EvalTaskResult[];
 }
 
 export interface EvalsResponse {

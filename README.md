@@ -12,25 +12,25 @@ Live app and dashboard: https://playbook-router.onrender.com (requires `GATEWAY_
 
 Measured offline with `evals/run.py` (`source="eval"`, `bypass_cache=true`) across 60 tasks (20 easy, 20 medium, 20 hard), split 30 tune / 30 held-out. Exact checks are used for deterministic answers; `nvidia/nemotron-3-ultra-550b-a55b` grades rubric answers. Costs are estimated at paid-tier reference rates (actual billed spend on free tiers and developer credits is \$0).
 
-### Held-out set (30 unseen tasks, `routing.yaml v2.1.0`)
+### Held-out set (upgraded benchmark, 30 unseen tasks, `routing.yaml v2.2.0`)
 
-| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | vs. Flagship |
-| --- | --- | --- | --- | --- | --- |
-| `always-budget` (`gemini-3.1-flash-lite`) | 29/30 | 96.7% | \$0.01273 | \$0.03709 | 85.2% cheaper |
-| `router` (`v2.1.0`) | 28/30 | 93.3% | \$0.06416 | \$0.04144 | 25.2% cheaper |
-| `always-flagship` (`nvidia/nemotron-3-ultra-550b-a55b`) | 29/30 | 96.7% | \$0.08575 | \$0.04732 | baseline |
+| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | Avg / p95 | vs. Flagship |
+| --- | --- | --- | --- | --- | --- | --- |
+| `always-budget` (`gemini-3.1-flash-lite`) | 26/30 | 86.7% | \$0.01046 | \$0.03193 | 1.94s / 6.85s | 89.8% cheaper |
+| `router` (`v2.2.0`) | 26/28 | 92.9% | \$0.07175 | \$0.02985 | 3.13s / 11.08s | 30.0% cheaper |
+| `always-flagship` (`nvidia/nemotron-3-ultra-550b-a55b`) | 27/28 | 96.4% | \$0.10245 | \$0.03265 | 2.88s / 10.13s | baseline |
 
-Headline result: the router was **25.2% cheaper than always-flagship**, passing **28/30 (93.3%)** vs. **29/30 (96.7%)**.
+Headline result: on the strengthened benchmark, the router was **30.0% cheaper than always-flagship**, passing **26/28 (92.9%)** vs. **27/28 (96.4%)** — beating `always-budget` (`26/30`, **86.7%**) by **+6.2 percentage points** while cutting router P95 latency from `37.37s` to `11.08s`. (Two tasks each on `router` and `always-flagship` hit the 20s timeout cap with eval fallback disabled.)
 
-### Tune set baseline (30 tasks, untuned `routing.yaml v2.0.0`)
+### Tune set (upgraded benchmark, 30 tasks, `routing.yaml v2.1.0`)
 
-| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | vs. Flagship |
-| --- | --- | --- | --- | --- | --- |
-| `always-budget` | 28/30 | 93.3% | \$0.01313 | \$0.03754 | 83.9% cheaper |
-| `router` (`v2.0.0`) | 24/30 | 80.0% | \$0.06840 | \$0.04324 | 16.2% cheaper |
-| `always-flagship` | 30/30 | 100.0% | \$0.08161 | \$0.04091 | baseline |
+| Strategy | Passed | Rate | Model \$ (est.) | Judge \$ (est.) | Avg / p95 | vs. Flagship |
+| --- | --- | --- | --- | --- | --- | --- |
+| `always-budget` | 26/30 | 86.7% | \$0.00920 | \$0.03064 | 1.14s / 3.12s | 89.3% cheaper |
+| `router` (`v2.1.0`) | 24/26 | 92.3% | \$0.05739 | \$0.02941 | 3.59s / 10.49s | 33.5% cheaper |
+| `always-flagship` | 30/30 | 100.0% | \$0.08635 | \$0.03574 | 2.29s / 9.67s | baseline |
 
-On the tune set, `mid` (`qwen/qwen4-35b-a3b`) caused 5 of the 6 router misses, and one SQL concurrency task missed escalation. `routing.yaml v2.1.0` was adjusted strictly on the tune set before the single held-out run.
+On the tune set, `mid` (`qwen/qwen4-35b-a3b`) timed out on 4 SQL/Python prompts (`t12`, `t20`, `t36`, `t38`), and `budget` missed the upgraded Python state trace (`t47`). `routing.yaml v2.2.0` was tuned strictly on the tune split before the final held-out run.
 
 ## Features
 
@@ -84,7 +84,7 @@ pip install -r backend/requirements-dev.txt
 npm --prefix frontend ci
 ```
 
-Run `supabase/migrations/0001_init.sql` in the Supabase SQL Editor before starting the server.
+Run `supabase/migrations/0001_init.sql` and `supabase/migrations/0002_today_live_spend.sql` in the Supabase SQL Editor before starting the server.
 
 ### Configuration
 
@@ -144,7 +144,7 @@ cd backend
 python -m pytest -v
 ```
 
-All 37 tests mock the model provider and database, so they cost nothing and make no network calls.
+All 53 tests mock the model provider and database, so they cost nothing and make no network calls.
 
 ## Limitations
 

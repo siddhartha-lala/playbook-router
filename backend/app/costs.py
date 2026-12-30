@@ -1,12 +1,14 @@
 """Load model providers & pricing from config/models.yaml and compute estimated costs & savings."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
 
+log = logging.getLogger(__name__)
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "models.yaml"
 
 
@@ -78,13 +80,29 @@ def billable_output_tokens(usage) -> int | None:
     return int(completion) if completion is not None else None
 
 
-def estimate_cost_usd(model: str, input_tokens: int | None, output_tokens: int | None, *, path: str | None = None) -> float:
+def estimate_cost_usd(
+    model: str,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    *,
+    fallback_model: str | None = None,
+    path: str | None = None,
+) -> float:
     if input_tokens is None or output_tokens is None:
         return 0.0
     prices = price_map(path)
-    if model not in prices:
-        raise UnknownModelPrice(f"No price configured for model: {model}")
-    in_rate, out_rate = prices[model]
+    pricing_model = model
+    if pricing_model not in prices:
+        if fallback_model and fallback_model in prices:
+            log.warning(
+                "No price configured for response model %r; falling back to requested model %r",
+                model,
+                fallback_model,
+            )
+            pricing_model = fallback_model
+        else:
+            raise UnknownModelPrice(f"No price configured for model: {model}")
+    in_rate, out_rate = prices[pricing_model]
     return round((input_tokens * in_rate + output_tokens * out_rate) / 1_000_000, 8)
 
 
@@ -93,6 +111,7 @@ def calculate_savings(
     input_tokens: int | None,
     output_tokens: int | None,
     *,
+    fallback_model: str | None = None,
     cache_hit: bool = False,
     path: str | None = None,
 ) -> dict[str, float]:
@@ -109,7 +128,13 @@ def calculate_savings(
             "saved_by_routing_usd": 0.0,
             "saved_by_cache_usd": round(flagship_cost, 8),
         }
-    actual_cost = estimate_cost_usd(response_model, input_tokens, output_tokens, path=path)
+    actual_cost = estimate_cost_usd(
+        response_model,
+        input_tokens,
+        output_tokens,
+        fallback_model=fallback_model,
+        path=path,
+    )
     return {
         "cost_usd": actual_cost,
         "saved_by_routing_usd": round(max(0.0, flagship_cost - actual_cost), 8),

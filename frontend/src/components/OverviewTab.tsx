@@ -27,6 +27,7 @@ function palette(theme: Theme) {
         tick: "#9a978d",
         ruleBar: "#ecebe6",
         pieStroke: "#181816",
+        cursorFill: "rgba(236, 235, 230, 0.06)",
         tooltipBg: "#181816",
         tooltipBorder: "#ecebe6",
         tooltipText: "#ecebe6",
@@ -41,6 +42,7 @@ function palette(theme: Theme) {
         tick: "#737067",
         ruleBar: "#141413",
         pieStroke: "#ffffff",
+        cursorFill: "rgba(20, 20, 19, 0.05)",
         tooltipBg: "#ffffff",
         tooltipBorder: "#141413",
         tooltipText: "#141413",
@@ -54,7 +56,7 @@ function tierBadgeClass(tier: string): string {
   return "badge badge-neutral";
 }
 
-export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: Theme }) {
+export function OverviewTab({ stats, theme, demo = false }: { stats: StatsResponse; theme: Theme; demo?: boolean }) {
   const c = palette(theme);
   const tierColor: Record<string, string> = {
     budget: c.budget,
@@ -80,9 +82,19 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
     <>
       <div className="notice" data-reveal>
         <span>
-          Live traffic only (<span className="mono">source = &apos;live&apos;</span>). Eval runs are excluded.
-          Costs and counterfactual savings are estimated at paid-tier reference rates (free-tier billed spend is
-          $0). Stored persistently in Supabase Postgres.
+          {demo ? (
+            <>
+              <strong>Read-only demo snapshot.</strong> Showing captured live metrics (
+              <span className="mono">source = &apos;live&apos;</span>) with no secrets exposed. Costs are estimated at
+              paid-tier reference rates (free-tier billed spend is $0).
+            </>
+          ) : (
+            <>
+              Live traffic only (<span className="mono">source = &apos;live&apos;</span>). Eval runs are excluded.
+              Costs and counterfactual savings are estimated at paid-tier reference rates (free-tier billed spend is
+              $0). Stored persistently in Supabase Postgres.
+            </>
+          )}
         </span>
       </div>
 
@@ -92,9 +104,9 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
             <span>Est. live spend</span>
             <span>UTC</span>
           </div>
-          <div className="kpi-value">{fmtUsd(stats.total_cost_usd)}</div>
+          <div className="kpi-value">{fmtUsd(stats.total_cost_usd, 5)}</div>
           <div className="kpi-sub">
-            Today: <span className="mono">{fmtUsd(stats.today_live_spend_usd, 4)}</span> /{" "}
+            Today: <span className="mono">{fmtUsd(stats.today_live_spend_usd, 5)}</span> /{" "}
             <span className="mono">{fmtUsd(stats.daily_cap_usd, 2)}</span> cap
           </div>
           <div className="progress-track">
@@ -107,7 +119,7 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
             <span>Saved by routing</span>
             <span>Live</span>
           </div>
-          <div className="kpi-value accent-budget">{fmtUsd(stats.saved_by_routing_usd)}</div>
+          <div className="kpi-value accent-budget">{fmtUsd(stats.saved_by_routing_usd, 5)}</div>
           <div className="kpi-sub">Non-cached calls vs. always-flagship</div>
         </div>
 
@@ -116,7 +128,7 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
             <span>Saved by cache</span>
             <span>24h TTL</span>
           </div>
-          <div className="kpi-value accent-cache">{fmtUsd(stats.saved_by_cache_usd)}</div>
+          <div className="kpi-value accent-cache">{fmtUsd(stats.saved_by_cache_usd, 5)}</div>
           <div className="kpi-sub">
             {stats.cache_hits} hit{stats.cache_hits === 1 ? "" : "s"} ({stats.cache_hit_rate_pct}% rate)
           </div>
@@ -161,15 +173,17 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                     tickFormatter={(v) => `$${Number(v).toFixed(4)}`}
                   />
                   <Tooltip
+                    separator=": "
+                    cursor={{ fill: c.cursorFill }}
                     contentStyle={tooltipStyle}
                     itemStyle={{ color: c.tooltipText }}
                     labelStyle={{ color: c.tooltipText }}
                     formatter={(value: number, name: string) => [fmtUsd(value, 6), name]}
                   />
                   <Legend wrapperStyle={{ fontSize: 11, fontFamily: "var(--mono)" }} iconType="square" iconSize={8} />
-                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill={c.flagship} maxBarSize={56} />
-                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill={c.budget} maxBarSize={56} />
-                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill={c.cache} maxBarSize={56} />
+                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill={c.flagship} maxBarSize={56} isAnimationActive={false} />
+                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill={c.budget} maxBarSize={56} isAnimationActive={false} />
+                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill={c.cache} maxBarSize={56} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -197,12 +211,14 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                       paddingAngle={2}
                       stroke={c.pieStroke}
                       strokeWidth={1.5}
+                      isAnimationActive={false}
                     >
                       {activeTierMix.map((entry) => (
                         <Cell key={entry.tier} fill={tierColor[entry.tier] ?? c.tick} />
                       ))}
                     </Pie>
                     <Tooltip
+                      separator=": "
                       contentStyle={tooltipStyle}
                       itemStyle={{ color: c.tooltipText }}
                       labelStyle={{ color: c.tooltipText }}
@@ -255,8 +271,14 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                     tickLine={false}
                     axisLine={{ stroke: c.axis }}
                   />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="count" name="Requests" fill={c.ruleBar} maxBarSize={24} />
+                  <Tooltip
+                    separator=": "
+                    cursor={{ fill: c.cursorFill }}
+                    contentStyle={tooltipStyle}
+                    itemStyle={{ color: c.tooltipText }}
+                    labelStyle={{ color: c.tooltipText }}
+                  />
+                  <Bar dataKey="count" name="Requests" fill={c.ruleBar} maxBarSize={24} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -340,11 +362,21 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                     <td className="mono">
                       {r.input_tokens ?? "—"} / {r.output_tokens ?? "—"}
                     </td>
-                    <td className="mono">{fmtUsd(r.cost_usd, 6)}</td>
                     <td className="mono">
-                      <span className="accent-budget">{fmtUsd(r.saved_by_routing_usd, 6)}</span>
+                      {r.cost_usd === null ? (
+                        <span title="Legacy Phase 1 row recorded before pricing was added">—</span>
+                      ) : (
+                        fmtUsd(r.cost_usd, 6)
+                      )}
+                    </td>
+                    <td className="mono">
+                      <span className="accent-budget">
+                        {r.saved_by_routing_usd === null ? "—" : fmtUsd(r.saved_by_routing_usd, 6)}
+                      </span>
                       {" / "}
-                      <span className="accent-cache">{fmtUsd(r.saved_by_cache_usd, 6)}</span>
+                      <span className="accent-cache">
+                        {r.saved_by_cache_usd === null ? "—" : fmtUsd(r.saved_by_cache_usd, 6)}
+                      </span>
                     </td>
                     <td className="mono">{fmtMs(r.latency_ms)}</td>
                     <td>

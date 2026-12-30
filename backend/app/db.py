@@ -4,10 +4,32 @@ from functools import lru_cache
 
 from supabase import Client, create_client
 
+PAGE_SIZE = 1000
+
 
 @lru_cache
 def client() -> Client:
     return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"])
+
+
+def _paginate(query_fn, *, page_size: int = PAGE_SIZE, max_rows: int | None = None) -> list[dict]:
+    """Fetch all rows across PostgREST pages so the 1,000-row default limit cannot truncate results."""
+    rows: list[dict] = []
+    offset = 0
+    while True:
+        batch_size = page_size
+        if max_rows is not None:
+            remaining = max_rows - len(rows)
+            if remaining <= 0:
+                break
+            batch_size = min(page_size, remaining)
+        resp = query_fn(offset, offset + batch_size - 1).execute()
+        data = resp.data or []
+        rows.extend(data)
+        if len(data) < batch_size:
+            break
+        offset += len(data)
+    return rows
 
 
 class Database:
@@ -20,15 +42,11 @@ class Database:
     def today_live_spend_usd(self, now: datetime | None = None) -> float:
         ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
         start_of_day = ref.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
-        resp = (
-            client()
-            .table("requests")
-            .select("cost_usd")
-            .eq("source", "live")
-            .gte("time", start_of_day)
-            .execute()
-        )
-        return round(sum(float(r["cost_usd"]) for r in (resp.data or []) if r.get("cost_usd") is not None), 8)
+        resp = client().rpc("today_live_spend_usd", {"p_start_utc": start_of_day}).execute()
+        val = resp.data
+        if isinstance(val, list):
+            val = val[0] if val else 0.0
+        return round(float(val or 0.0), 8)
 
     def create_eval_run(self, config_version: str, strategy: str) -> int:
         resp = (
@@ -58,41 +76,48 @@ class Database:
     def set_cache(self, entry: dict) -> None:
         client().table("cache").upsert(entry).execute()
 
-    def fetch_live_requests(self, limit: int = 2000) -> list[dict]:
-        resp = (
-            client()
-            .table("requests")
-            .select(
-                "id,time,source,tier,model,response_model,reason,"
-                "input_tokens,output_tokens,cost_usd,saved_by_routing_usd,"
-                "saved_by_cache_usd,latency_ms,cache_hit,status,error"
-            )
-            .eq("source", "live")
-            .order("time", desc=True)
-            .limit(limit)
-            .execute()
+    def fetch_live_requests(self, limit: int | None = None) -> list[dict]:
+        columns = (
+            "id,time,source,tier,model,response_model,reason,"
+            "input_tokens,output_tokens,cost_usd,saved_by_routing_usd,"
+            "saved_by_cache_usd,latency_ms,cache_hit,status,error"
         )
-        return resp.data or []
+        return _paginate(
+            lambda start, end: (
+                client()
+                .table("requests")
+                .select(columns)
+                .eq("source", "live")
+                .order("time", desc=True)
+                .range(start, end)
+            ),
+            max_rows=limit,
+        )
 
-    def fetch_eval_runs(self, limit: int = 50) -> list[dict]:
-        resp = (
-            client()
-            .table("eval_runs")
-            .select("id,time,config_version,strategy")
-            .order("id", desc=True)
-            .limit(limit)
-            .execute()
+    def fetch_eval_runs(self, limit: int | None = None) -> list[dict]:
+        return _paginate(
+            lambda start, end: (
+                client()
+                .table("eval_runs")
+                .select("id,time,config_version,strategy")
+                .order("id", desc=True)
+                .range(start, end)
+            ),
+            max_rows=limit,
         )
-        return resp.data or []
 
     def fetch_eval_results(self, run_ids: list[int]) -> list[dict]:
         if not run_ids:
             return []
-        resp = (
-            client()
-            .table("eval_results")
-            .select("run_id,task_id,model,passed,score,cost_usd,judge_cost_usd,latency_ms")
-            .in_("run_id", run_ids)
-            .execute()
+        columns = "run_id,task_id,model,passed,score,cost_usd,judge_cost_usd,latency_ms"
+        return _paginate(
+            lambda start, end: (
+                client()
+                .table("eval_results")
+                .select(columns)
+                .in_("run_id", run_ids)
+                .order("run_id", desc=True)
+                .order("task_id", desc=False)
+                .range(start, end)
+            ),
         )
-        return resp.data or []

@@ -224,14 +224,31 @@ def summarize_eval_runs(
         elif len(splits) == 0:
             split_label = "unknown"
 
+        level_order = {"easy": 0, "medium": 1, "hard": 2}
         level_breakdown = {
             lvl: {
                 "passed": sum(1 for x in vals if x),
                 "total": len(vals),
                 "pass_rate_pct": round((sum(1 for x in vals if x) / len(vals)) * 100.0, 1) if vals else 0.0,
             }
-            for lvl, vals in sorted(by_level.items())
+            for lvl, vals in sorted(by_level.items(), key=lambda kv: (level_order.get(kv[0], 99), kv[0]))
         }
+
+        tasks = sorted(
+            [
+                {
+                    "task_id": str(r.get("task_id") or ""),
+                    "level": (meta.get(str(r.get("task_id") or ""), {}).get("level") or "unknown"),
+                    "model": str(r.get("model") or "unknown"),
+                    "passed": bool(r.get("passed")),
+                    "cost_usd": round(float(r.get("cost_usd") or 0.0), 6),
+                    "judge_cost_usd": round(float(r.get("judge_cost_usd") or 0.0), 6),
+                    "latency_ms": r.get("latency_ms"),
+                }
+                for r in items
+            ],
+            key=lambda x: (level_order.get(x["level"], 99), x["task_id"]),
+        )
 
         out_runs.append({
             "id": run_id,
@@ -249,6 +266,7 @@ def summarize_eval_runs(
             "p95_latency_ms": _percentile(lats, 95),
             "level_breakdown": level_breakdown,
             "models": [{"model": m, "count": c} for m, c in models.most_common()],
+            "tasks": tasks,
         })
 
     return {"runs": out_runs}
