@@ -3,6 +3,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -163,9 +164,10 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                     contentStyle={tooltipStyle}
                     formatter={(value: number, name: string) => [fmtUsd(value, 6), name]}
                   />
-                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill={c.flagship} />
-                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill={c.budget} />
-                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill={c.cache} />
+                  <Legend wrapperStyle={{ fontSize: 11, fontFamily: "var(--mono)" }} iconType="square" iconSize={8} />
+                  <Bar dataKey="cost_usd" stackId="a" name="Est. Spend" fill={c.flagship} maxBarSize={56} />
+                  <Bar dataKey="saved_by_routing_usd" stackId="a" name="Saved by Routing" fill={c.budget} maxBarSize={56} />
+                  <Bar dataKey="saved_by_cache_usd" stackId="a" name="Saved by Cache" fill={c.cache} maxBarSize={56} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -248,7 +250,7 @@ export function OverviewTab({ stats, theme }: { stats: StatsResponse; theme: The
                     axisLine={{ stroke: c.axis }}
                   />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="count" name="Requests" fill={c.ruleBar} />
+                  <Bar dataKey="count" name="Requests" fill={c.ruleBar} maxBarSize={24} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
