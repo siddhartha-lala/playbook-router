@@ -46,6 +46,17 @@ def test_empty_selection_stops_before_run(runner, monkeypatch):
     gateway.complete.assert_not_called()
 
 
+def test_unknown_model_usage_aborts_eval(runner, rubric):
+    gateway, db, _ = rubric
+    answer = next(gateway.complete.side_effect)
+    answer.usage = None
+    gateway.complete.side_effect = [answer]
+    with pytest.raises(ValueError, match="Model usage missing"):
+        evaluate(runner, gateway, db)
+    db.finish_eval_run.assert_called_once_with(1, "failed")
+    db.log_eval_result.assert_not_called()
+
+
 @pytest.fixture
 def rubric(runner, monkeypatch):
     task = dict(level="easy", prompt="Say ok", check=dict(type="rubric", expected="ok"))
@@ -73,6 +84,7 @@ def test_cap_before_model_and_judge(runner, rubric, cap, calls, graded):
     assert gateway.complete.call_count == calls
     assert db.log_eval_result.call_count == graded
     if calls:
+        db.finish_eval_run.assert_called_once_with(1, "failed")
         assert summaries[0]["model_cost_usd"] == 0.000004
         assert summaries[0]["completed"] == graded
         assert summaries[0]["passed"] == 0
@@ -96,3 +108,4 @@ def test_judge_errors_do_not_record_model_failure(runner, rubric, problem, excep
         evaluate(runner, gateway, db)
     assert gateway.complete.call_count == 2
     db.log_eval_result.assert_not_called()
+    db.finish_eval_run.assert_called_once_with(1, "failed")

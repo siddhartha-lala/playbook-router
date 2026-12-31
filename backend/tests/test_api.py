@@ -2,13 +2,14 @@ import pytest
 from fastapi.testclient import TestClient
 from openai.types.chat import ChatCompletion
 
+from fake_budget import FakeBudget
 from app.main import app, get_db, get_gateway
 
 AUTH = {"Authorization": "Bearer test-key"}
 BODY = {"messages": [{"role": "user", "content": "Hello"}]}
 
 
-class FakeDB:
+class FakeDB(FakeBudget):
     def __init__(self):
         self.rows, self.broken, self.today_spend = [], False, 0.0
 
@@ -131,24 +132,42 @@ def test_model_failure_is_logged_without_prompt(setup):
     assert db.rows[0]["error"] == "TimeoutError"
 
 
-def test_logging_outage_still_answers(setup):
+def test_failed_finalization_fails_closed(setup, caplog):
     client, db, _ = setup
-    db.broken = True
-    # Daily cap check fails closed when DB is unreachable (503/429);
-    # test that log_request failure alone still returns 200.
-    db.broken = False
+    captured = {}
 
-    def broken_log(_row):
+    def broken_finalize(row):
+        captured.update(row)
+        raise ConnectionError("private database details")
+
+    db.finalize_live_budget = broken_finalize
+    assert client.post("/v1/route", json=BODY, headers=AUTH).status_code == 502
+    assert len(db.holds) == 1 and not db.rows
+    record, = [r for r in caplog.records if "finalization unconfirmed" in r.message]
+    assert record.reserved_amount == db.holds[record.request_id, record.attempt_number]
+    assert record.model == captured["model"]
+    assert record.actual_cost_usd == captured["cost_usd"]
+    assert "Hello" not in caplog.text and "private database details" not in caplog.text
+
+
+@pytest.mark.parametrize("path", ["/v1/route", "/v1/chat/completions"])
+def test_reservation_outage_returns_503(setup, path):
+    client, db, gateway = setup
+
+    def unavailable(*args):
         raise ConnectionError
 
-    db.log_request = broken_log
-    assert client.post("/v1/route", json=BODY, headers=AUTH).status_code == 200
+    db.reserve_live_budget = unavailable
+    assert client.post(path, json=BODY, headers=AUTH).status_code == 503
+    assert gateway.calls == 0
+    assert db.rows[0]["error"] == "BudgetUnavailable"
 
 
-def test_daily_cap_blocks_live_request(setup):
+@pytest.mark.parametrize("path", ["/v1/route", "/v1/chat/completions"])
+def test_daily_cap_blocks_live_request(setup, path):
     client, db, gateway = setup
     db.today_spend = 1.0
-    resp = client.post("/v1/route", json=BODY, headers=AUTH)
+    resp = client.post(path, json=BODY, headers=AUTH)
     assert resp.status_code == 429
     assert gateway.calls == 0
     assert db.rows[0]["error"] == "SpendCapExceeded"

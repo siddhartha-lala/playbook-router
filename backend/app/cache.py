@@ -25,6 +25,10 @@ def make_key(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def usable_response(answer: str, finish_reason: str | None) -> bool:
+    return bool(answer.strip()) and finish_reason in {"stop", "content_filter"}
+
+
 def expires_at_iso(ttl_hours: int = DEFAULT_TTL_HOURS, now: datetime | None = None) -> str:
     ref = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     return (ref + timedelta(hours=ttl_hours)).isoformat()

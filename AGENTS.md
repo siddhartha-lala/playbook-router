@@ -2,7 +2,7 @@
 
 You are continuing Playbook Router. Follow the current status and rules here. The original build plan below provides historical context.
 
-**Where things stand:** The repository includes the API, routing, cache, Supabase logging, evaluation runner, React dashboard and Render configuration. The README reports a live deployment. Gemini serves budget requests and NVIDIA NIM serves mid and flagship requests. There are 74 offline tests. A fresh held-out benchmark is pending. If the repository is empty, stop and ask me for `playbook-router.zip`.
+**Where things stand:** The repository includes the API, routing, cache, Supabase logging, evaluation runner, React dashboard and Render configuration. The README reports a live deployment. Gemini serves budget requests and NVIDIA NIM serves mid and flagship requests. There are 88 offline tests. A fresh held-out benchmark is pending. If the repository is empty, stop and ask me for `playbook-router.zip`.
 
 **Rules**
 1. Read the repository and `README.md` first. Do not rewrite working code.

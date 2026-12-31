@@ -7,9 +7,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import time
+from datetime import datetime, timezone
 from typing import Callable
+from uuid import uuid4
 
 from openai import APIStatusError, APITimeoutError, RateLimitError
 from openai.types.chat import ChatCompletion
@@ -30,6 +33,10 @@ class ModelCallFailed(Exception):
 
 
 class SpendCapExceeded(Exception):
+    pass
+
+
+class BudgetUnavailable(Exception):
     pass
 
 
@@ -62,7 +69,7 @@ def _is_rate_limit(exc: Exception) -> bool:
     return isinstance(exc, RateLimitError) or (isinstance(exc, APIStatusError) and exc.status_code == 429)
 
 
-def _cached_completion(model: str, answer: str, input_tokens: int | None, output_tokens: int | None) -> ChatCompletion:
+def _cached_completion(model: str, answer: str, finish_reason: str, input_tokens: int | None, output_tokens: int | None) -> ChatCompletion:
     p_tok = input_tokens or 0
     c_tok = output_tokens or 0
     return ChatCompletion.model_validate({
@@ -72,7 +79,7 @@ def _cached_completion(model: str, answer: str, input_tokens: int | None, output
         "model": model,
         "choices": [{
             "index": 0,
-            "finish_reason": "stop",
+            "finish_reason": finish_reason,
             "message": {"role": "assistant", "content": answer},
         }],
         "usage": {
@@ -92,9 +99,10 @@ def run(
     source: str,
     force_tier: str | None = None,
     bypass_cache: bool = False,
-    check_daily_cap: bool = True,
     retry_sleep: Callable[[float], None] = time.sleep,
 ):
+    started = time.perf_counter()
+    request_id = str(uuid4())
     route = router.choose(messages, force_tier=force_tier)
     prompt_hash = hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest()
     cache_key = cache.make_key(
@@ -112,7 +120,12 @@ def run(
         except Exception:
             log.exception("Cache lookup failed; proceeding as miss")
             hit = None
-        if hit is not None:
+        # Legacy entries lack trustworthy fallback and completion metadata.
+        if (hit and hit.get("config_version") == route.config_version
+                and hit.get("tier") in router.TIER_ORDER
+                and cache.usable_response(hit["response"], hit.get("finish_reason"))):
+            tier = hit["tier"]
+            route = router.Route(tier, router.model_for_tier(tier), route.rule_id, route.config_version)
             answer = hit["response"]
             resp_model = hit["model"]
             in_tok = hit.get("input_tokens")
@@ -126,6 +139,8 @@ def run(
             )
             row = {
                 "source": source,
+                "request_id": request_id, "attempt_number": 0, "is_final": True,
+                "provider": None, "total_latency_ms": _ms(started),
                 "prompt_hash": prompt_hash,
                 "tier": route.tier,
                 "model": route.model,
@@ -141,124 +156,113 @@ def run(
                 "saved_by_cache_usd": money["saved_by_cache_usd"],
             }
             _save(db, row)
-            return route, _cached_completion(resp_model, answer, in_tok, out_tok), answer, row
-
-    if source == "live" and check_daily_cap:
-        cap = daily_cap_usd()
-        try:
-            spent = db.today_live_spend_usd()
-        except Exception:
-            log.exception("Could not check daily live spend cap; failing closed")
-            raise SpendCapExceeded("Spend cap check failed") from None
-        if spent >= cap:
-            _save(db, {
-                "source": source,
-                "prompt_hash": prompt_hash,
-                "tier": route.tier,
-                "model": route.model,
-                "reason": route.rule_id,
-                "cache_hit": False,
-                "status": "error",
-                "error": "SpendCapExceeded",
-                "latency_ms": 0,
-            })
-            raise SpendCapExceeded(f"Daily live cap reached (${spent:.4f} >= ${cap:.4f})")
+            return route, _cached_completion(resp_model, answer, hit["finish_reason"], in_tok, out_tok), answer, row
 
     current_tier = route.tier
     current_model = route.model
-    completion = None
-    answer = ""
-    last_exc: Exception | None = None
-
-    while current_tier is not None:
-        rl_retries = 0
-        tier_retries = 0
-        while True:
-            base_row = {
-                "source": source,
-                "prompt_hash": prompt_hash,
-                "tier": current_tier,
-                "model": current_model,
-                "reason": route.rule_id,
-                "cache_hit": False,
-            }
-            start = time.perf_counter()
-            call_settings = dict(settings)
-            call_settings.setdefault("max_tokens", FLAGSHIP_DEFAULT_MAX_TOKENS if current_tier == "flagship" else 1024)
+    attempt = rl_retries = tier_retries = 0
+    # Conservative input allowance: serialized UTF-8 bytes plus chat-template overhead.
+    input_bound = len(json.dumps(messages, ensure_ascii=False).encode()) + 128 + 32 * len(messages)
+    while True:
+        attempt += 1
+        base_row = {
+            "source": source, "prompt_hash": prompt_hash, "request_id": request_id,
+            "attempt_number": attempt, "is_final": True, "cache_hit": False,
+            "tier": current_tier, "model": current_model, "reason": route.rule_id,
+            "provider": costs.load_models()[current_tier].provider,
+        }
+        call_settings = dict(settings)
+        call_settings.setdefault("max_tokens", FLAGSHIP_DEFAULT_MAX_TOKENS if current_tier == "flagship" else 1024)
+        if source == "live":
+            amount = costs.estimate_cost_usd(current_model, input_bound, call_settings["max_tokens"])
             try:
-                completion = gateway.complete(current_model, messages, **call_settings)
-                answer = (completion.choices[0].message.content or "") if completion.choices else ""
-                latency_ms = _ms(start)
-                break
-            except Exception as exc:
-                last_exc = exc
-                # Store the error type only: provider messages can echo the prompt.
+                cap = daily_cap_usd()
+                reserved = db.reserve_live_budget(request_id, attempt, amount, cap) if math.isfinite(cap) else None
+            except Exception:
+                reserved = None
+            if reserved is not True:
+                error = SpendCapExceeded if reserved is False else BudgetUnavailable
                 _save(db, base_row | {
-                    "status": "error",
-                    "error": type(exc).__name__,
-                    "latency_ms": _ms(start),
+                    "attempt_number": 0, "provider": None, "status": "error",
+                    "error": error.__name__, "latency_ms": 0, "total_latency_ms": _ms(started),
                 })
-                if _is_rate_limit(exc) and rl_retries < MAX_RATE_LIMIT_RETRIES:
-                    rl_retries += 1
-                    retry_sleep(_retry_after_seconds(exc))
-                    continue
-                if _is_retryable_5xx_or_timeout(exc):
-                    if tier_retries < 1:
-                        tier_retries += 1
-                        continue
-                    # Move up one tier after retrying once.
-                    break
-                # Non-429 4xx or unexpected error: do not retry.
-                raise ModelCallFailed(type(exc).__name__) from exc
+                raise error()
 
-        if completion is not None:
+        start = time.perf_counter()
+        try:
+            completion = gateway.complete(current_model, messages, **call_settings)
+            latency_ms = _ms(start)
             break
+        except Exception as exc:
+            retry_rate = _is_rate_limit(exc) and rl_retries < MAX_RATE_LIMIT_RETRIES
+            transient = _is_retryable_5xx_or_timeout(exc)
+            retry_tier = transient and tier_retries < 1
+            higher = router.next_tier_up(current_tier) if transient and not retry_tier and source == "live" else None
+            latency_ms = _ms(start)
+            # Only explicit client rejections are known to have no billable generation.
+            # Keep timeout/5xx holds until UTC rollover.
+            failed_release = False
+            if source == "live" and isinstance(exc, APIStatusError) and 400 <= exc.status_code < 500:
+                try:
+                    db.release_live_budget(request_id, attempt)
+                except Exception:
+                    failed_release = True
+                    log.error("Budget release failed; stopping retries")
+            final = failed_release or not (retry_rate or retry_tier or higher)
+            _save(db, base_row | {
+                "status": "error", "error": type(exc).__name__, "is_final": final,
+                "latency_ms": latency_ms, "total_latency_ms": _ms(started),
+            })
+            if final:
+                raise ModelCallFailed(type(exc).__name__) from exc
+            if retry_rate:
+                rl_retries += 1
+                retry_sleep(_retry_after_seconds(exc))
+            elif retry_tier:
+                tier_retries += 1
+            else:
+                current_tier = higher
+                current_model = router.model_for_tier(current_tier)
+                rl_retries = tier_retries = 0
 
-        # Never fall back to another tier during evals so tier measurements stay pure.
-        if source == "eval":
-            raise ModelCallFailed(type(last_exc).__name__ if last_exc else "ModelCallFailed") from last_exc
-
-        next_tier = router.next_tier_up(current_tier)
-        if next_tier is None:
-            raise ModelCallFailed(type(last_exc).__name__ if last_exc else "ModelCallFailed") from last_exc
-        current_tier = next_tier
-        current_model = router.model_for_tier(current_tier)
-
-    assert completion is not None
-    usage = completion.usage
-    input_tokens = usage.prompt_tokens if usage else None
+    choice = completion.choices[0] if completion.choices else None
+    answer = (choice.message.content or "") if choice else ""
+    finish_reason = getattr(choice, "finish_reason", None)
+    usage = getattr(completion, "usage", None)
+    input_tokens = getattr(usage, "prompt_tokens", None)
     output_tokens = costs.billable_output_tokens(usage)
     response_model = completion.model or current_model
-
+    known = input_tokens is not None and output_tokens is not None
     money = costs.calculate_savings(
-        response_model,
-        input_tokens,
-        output_tokens,
-        fallback_model=current_model,
-        cache_hit=False,
-    )
-    row = {
-        "source": source,
-        "prompt_hash": prompt_hash,
-        "tier": current_tier,
-        "model": current_model,
-        "reason": route.rule_id,
-        "cache_hit": False,
-        "status": "ok",
-        "latency_ms": latency_ms,
-        "response_model": response_model,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cost_usd": money["cost_usd"],
-        "saved_by_routing_usd": money["saved_by_routing_usd"],
-        "saved_by_cache_usd": money["saved_by_cache_usd"],
+        response_model, input_tokens, output_tokens, fallback_model=current_model,
+    ) if known else {"cost_usd": None, "saved_by_routing_usd": None, "saved_by_cache_usd": None}
+    row = base_row | money | {
+        "status": "ok", "latency_ms": latency_ms, "total_latency_ms": _ms(started),
+        "response_model": response_model, "input_tokens": input_tokens, "output_tokens": output_tokens,
     }
-    _save(db, row)
+    if not known:
+        row["error"] = "MissingUsage"
+    if source == "live" and known:
+        context = {"request_id": request_id, "attempt_number": attempt, "model": current_model}
+        actual = row["cost_usd"]
+        if actual > amount:
+            fields = context | {"reserved": amount, "actual": actual}
+            log.warning("Budget reservation overrun %s", fields, extra=fields)
+        try:
+            db.finalize_live_budget(row)
+        except Exception:
+            # An ambiguous RPC result can mean the log committed. Never release or insert twice.
+            fields = context | {"reserved_amount": amount, "actual_cost_usd": actual}
+            log.error("Budget finalization unconfirmed %s", fields, extra=fields)
+            raise ModelCallFailed("Budget finalization failed") from None
+    else:
+        _save(db, row)
 
-    if not bypass_cache and hasattr(db, "set_cache"):
+    if known and cache.usable_response(answer, finish_reason) and not bypass_cache and hasattr(db, "set_cache"):
         try:
             db.set_cache({
-                "key": cache_key,
+                "key": cache_key, "tier": current_tier, "finish_reason": finish_reason,
+                "config_version": route.config_version, "created_at": datetime.now(timezone.utc).isoformat(),
                 "response": answer,
                 "model": response_model,
                 "input_tokens": input_tokens,

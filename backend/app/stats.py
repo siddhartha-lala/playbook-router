@@ -48,15 +48,20 @@ def summarize_live_requests(
 
     # Belt-and-suspenders filter so eval rows can never leak into live stats.
     live = [r for r in rows if r.get("source") == "live"]
+    attempts = sum(
+        not r.get("cache_hit") and r.get("attempt_number") != 0 and r.get("error") != "SpendCapExceeded"
+        for r in live
+    )
+    live = [r for r in live if r.get("is_final", True)]
     ok_rows = [r for r in live if r.get("status") == "ok"]
     err_rows = [r for r in live if r.get("status") != "ok"]
     cache_hits = [r for r in ok_rows if r.get("cache_hit")]
 
-    total_cost = round(sum(float(r.get("cost_usd") or 0.0) for r in live), 6)
-    saved_routing = round(sum(float(r.get("saved_by_routing_usd") or 0.0) for r in live), 6)
-    saved_cache = round(sum(float(r.get("saved_by_cache_usd") or 0.0) for r in live), 6)
-    total_saved = round(saved_routing + saved_cache, 6)
-    counterfactual_flagship = round(total_cost + total_saved, 6)
+    total_cost = round(sum(float(r.get("cost_usd") or 0.0) for r in live), 8)
+    saved_routing = round(sum(float(r.get("saved_by_routing_usd") or 0.0) for r in live), 8)
+    saved_cache = round(sum(float(r.get("saved_by_cache_usd") or 0.0) for r in live), 8)
+    total_saved = round(saved_routing + saved_cache, 8)
+    counterfactual_flagship = round(total_cost + total_saved, 8)
     savings_pct = round((total_saved / counterfactual_flagship) * 100.0, 1) if counterfactual_flagship > 0 else 0.0
 
     today_spend = 0.0
@@ -87,13 +92,15 @@ def summarize_live_requests(
         daily_series.append({
             "date": day,
             "requests": b["requests"],
-            "cost_usd": round(b["cost_usd"], 6),
-            "saved_by_routing_usd": round(b["saved_by_routing_usd"], 6),
-            "saved_by_cache_usd": round(b["saved_by_cache_usd"], 6),
+            "cost_usd": round(b["cost_usd"], 8),
+            "saved_by_routing_usd": round(b["saved_by_routing_usd"], 8),
+            "saved_by_cache_usd": round(b["saved_by_cache_usd"], 8),
             "cache_hits": b["cache_hits"],
         })
 
-    latencies = sorted(float(r["latency_ms"]) for r in ok_rows if r.get("latency_ms") is not None)
+    durations = (r.get("total_latency_ms") if r.get("total_latency_ms") is not None
+                 else r.get("latency_ms") for r in ok_rows)
+    latencies = sorted(float(ms) for ms in durations if ms is not None)
     avg_latency_ms = int(round(sum(latencies) / len(latencies))) if latencies else 0
 
     tier_counts = Counter(str(r.get("tier") or "unknown") for r in ok_rows)
@@ -136,15 +143,19 @@ def summarize_live_requests(
     recent_requests = [
         {
             "id": r.get("id"),
+            "request_id": r.get("request_id"),
+            "attempt_number": r.get("attempt_number"),
+            "provider": r.get("provider"),
+            "total_latency_ms": r.get("total_latency_ms"),
             "time": r.get("time"),
             "tier": r.get("tier"),
             "model": r.get("response_model") or r.get("model"),
             "rule_id": r.get("reason"),
             "input_tokens": r.get("input_tokens"),
             "output_tokens": r.get("output_tokens"),
-            "cost_usd": round(float(r.get("cost_usd") or 0.0), 6) if r.get("cost_usd") is not None else None,
-            "saved_by_routing_usd": round(float(r.get("saved_by_routing_usd") or 0.0), 6) if r.get("saved_by_routing_usd") is not None else None,
-            "saved_by_cache_usd": round(float(r.get("saved_by_cache_usd") or 0.0), 6) if r.get("saved_by_cache_usd") is not None else None,
+            "cost_usd": round(float(r.get("cost_usd") or 0.0), 8) if r.get("cost_usd") is not None else None,
+            "saved_by_routing_usd": round(float(r.get("saved_by_routing_usd") or 0.0), 8) if r.get("saved_by_routing_usd") is not None else None,
+            "saved_by_cache_usd": round(float(r.get("saved_by_cache_usd") or 0.0), 8) if r.get("saved_by_cache_usd") is not None else None,
             "latency_ms": r.get("latency_ms"),
             "cache_hit": bool(r.get("cache_hit")),
             "status": r.get("status"),
@@ -158,6 +169,8 @@ def summarize_live_requests(
     return {
         "source": "live",
         "total_requests": len(live),
+        "provider_attempts": attempts,
+        "unknown_cost_requests": sum(r.get("cost_usd") is None for r in ok_rows),
         "ok_requests": len(ok_rows),
         "error_requests": len(err_rows),
         "cache_hits": len(cache_hits),
@@ -168,8 +181,8 @@ def summarize_live_requests(
         "total_saved_usd": total_saved,
         "counterfactual_flagship_usd": counterfactual_flagship,
         "savings_pct": savings_pct,
-        "today_live_spend_usd": round(today_spend, 6),
-        "daily_cap_usd": round(float(daily_cap_usd), 6),
+        "today_live_spend_usd": round(today_spend, 8),
+        "daily_cap_usd": round(float(daily_cap_usd), 8),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
         "latency_ms": {
@@ -202,8 +215,8 @@ def summarize_eval_runs(
         items = grouped.get(run_id, [])
         passed = sum(1 for r in items if r.get("passed"))
         total = len(items)
-        model_cost = round(sum(float(r.get("cost_usd") or 0.0) for r in items), 6)
-        judge_cost = round(sum(float(r.get("judge_cost_usd") or 0.0) for r in items), 6)
+        model_cost = round(sum(float(r.get("cost_usd") or 0.0) for r in items), 8)
+        judge_cost = round(sum(float(r.get("judge_cost_usd") or 0.0) for r in items), 8)
         lats = sorted(float(r["latency_ms"]) for r in items if r.get("latency_ms") is not None)
 
         splits = Counter()
@@ -241,8 +254,8 @@ def summarize_eval_runs(
                     "level": (meta.get(str(r.get("task_id") or ""), {}).get("level") or "unknown"),
                     "model": str(r.get("model") or "unknown"),
                     "passed": bool(r.get("passed")),
-                    "cost_usd": round(float(r.get("cost_usd") or 0.0), 6),
-                    "judge_cost_usd": round(float(r.get("judge_cost_usd") or 0.0), 6),
+                    "cost_usd": round(float(r.get("cost_usd") or 0.0), 8),
+                    "judge_cost_usd": round(float(r.get("judge_cost_usd") or 0.0), 8),
                     "latency_ms": r.get("latency_ms"),
                 }
                 for r in items
@@ -252,6 +265,8 @@ def summarize_eval_runs(
 
         out_runs.append({
             "id": run_id,
+            "status": run.get("status"),
+            "expected_tasks": run.get("expected_tasks"),
             "time": run.get("time"),
             "config_version": run.get("config_version"),
             "strategy": run.get("strategy"),
@@ -261,7 +276,7 @@ def summarize_eval_runs(
             "pass_rate_pct": round((passed / total) * 100.0, 1) if total else 0.0,
             "model_cost_usd": model_cost,
             "judge_cost_usd": judge_cost,
-            "total_cost_usd": round(model_cost + judge_cost, 6),
+            "total_cost_usd": round(model_cost + judge_cost, 8),
             "avg_latency_ms": int(round(sum(lats) / len(lats))) if lats else 0,
             "p95_latency_ms": _percentile(lats, 95),
             "level_breakdown": level_breakdown,

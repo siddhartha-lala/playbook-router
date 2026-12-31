@@ -119,6 +119,13 @@ def test_stats_endpoint_returns_model_catalog_and_version(client_and_db):
     assert body["saved_by_cache_usd"] == 0.0
 
 
+def test_eval_status_and_legacy_metadata():
+    runs = [{"id": 2, "status": "failed", "expected_tasks": 30}, {"id": 1}]
+    current, legacy = stats.summarize_eval_runs(runs, [])["runs"]
+    assert (current["status"], current["expected_tasks"]) == ("failed", 30)
+    assert legacy["status"] is None and legacy["expected_tasks"] is None
+
+
 def test_evals_endpoint_groups_runs_and_levels(client_and_db):
     client, db = client_and_db
     db.runs = [

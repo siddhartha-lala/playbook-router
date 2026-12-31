@@ -83,6 +83,8 @@ def _run(body: ChatRequest, gateway, db, *, force_tier: str | None = None, bypas
             force_tier=force_tier,
             bypass_cache=bypass_cache,
         )
+    except service.BudgetUnavailable:
+        raise HTTPException(503, "Live budget check unavailable") from None
     except service.SpendCapExceeded:
         raise HTTPException(429, "Daily live spend cap reached") from None
     except costs.UnknownModelPrice as exc:

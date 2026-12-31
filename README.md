@@ -77,7 +77,11 @@ pip install -r backend/requirements-dev.txt
 npm --prefix frontend ci
 ```
 
-Run `supabase/migrations/0001_init.sql` and `supabase/migrations/0002_today_live_spend.sql` in the Supabase SQL Editor before starting the server.
+Before starting the server, apply any pending migrations once in the Supabase SQL Editor, in order.
+
+1. `supabase/migrations/0001_init.sql`
+2. `supabase/migrations/0002_today_live_spend.sql`
+3. `supabase/migrations/0003_reliability_and_precision.sql`
 
 ### Configuration
 
@@ -139,7 +143,7 @@ cd backend
 python -m pytest -v
 ```
 
-The 74 tests use mocked providers and databases, so they cost nothing and make no external network calls.
+The 88 tests use mocked providers and databases, so they cost nothing and make no external network calls.
 
 ## Limitations
 

@@ -5,6 +5,7 @@ import pytest
 from openai import APIStatusError, InternalServerError, RateLimitError
 from openai.types.chat import ChatCompletion
 
+from fake_budget import FakeBudget
 from app import costs, router, service
 
 
@@ -26,7 +27,7 @@ def _http_response(status: int, headers: dict | None = None) -> httpx.Response:
     return httpx.Response(status, headers=headers or {}, request=req)
 
 
-class MemDB:
+class MemDB(FakeBudget):
     def __init__(self, spend: float = 0.0):
         self.rows = []
         self.spend = spend
@@ -138,6 +139,18 @@ def test_unknown_response_model_falls_back_to_requested_price_with_warning(caplo
 
 # --- Retries, fallback, and spend cap ---
 
+def test_reservation_overrun_warns_and_finalizes(caplog):
+    db = MemDB()
+    gateway = SimpleNamespace(complete=lambda model, messages, **kw: _completion(model, prompt_tokens=5000))
+    _, _, answer, row = service.run(_msg("private prompt"), {"max_tokens": 5}, gateway, db, source="live")
+    assert answer == "ok" and db.rows == [row] and not db.holds
+    warning, = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert warning.request_id == row["request_id"]
+    assert warning.attempt_number == 1 and warning.model == row["model"]
+    assert 0 < warning.reserved < warning.actual == row["cost_usd"]
+    assert "private prompt" not in caplog.text
+
+
 def test_429_retries_same_tier_with_retry_after():
     db = MemDB()
     sleeps = []
@@ -160,6 +173,7 @@ def test_429_retries_same_tier_with_retry_after():
     )
     assert route.tier == "budget"
     assert sleeps == [3.0]
+    assert not db.holds
     assert len(calls) == 2
     assert len(db.rows) == 2
     assert db.rows[0]["status"] == "error"
@@ -301,8 +315,12 @@ def test_eval_runner_counts_timeouts_as_failures_on_same_tasks(monkeypatch, tmp_
         def log_request(self, _row):
             pass
 
-        def create_eval_run(self, _cfg, _strat):
+        def create_eval_run(self, _cfg, _strat, expected_tasks):
+            assert expected_tasks == 2
             return 1
+
+        def finish_eval_run(self, run_id, status):
+            assert status == "completed"
 
         def log_eval_result(self, row):
             logged.append(row)

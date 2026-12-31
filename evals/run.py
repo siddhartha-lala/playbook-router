@@ -17,6 +17,7 @@ import os
 import pathlib
 import sys
 import time
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -106,19 +107,22 @@ def run_eval(
     total_spent = Decimal(0)
     summaries: list[dict] = []
 
-    with out_path.open("w", encoding="utf-8") as fh:
+    with out_path.open("w", encoding="utf-8") as fh, ExitStack() as pending:
         for strategy in strategy_names:
             if total_spent >= cap:
                 print("STOPPING: eval budget cap reached")
                 break
             force_tier = STRATEGIES[strategy]
-            run_id = database.create_eval_run(cfg_version, strategy) if save_db else None
+            run_id = database.create_eval_run(cfg_version, strategy, len(tasks)) if save_db else None
             passed_count = 0
             strat_cost = 0.0
             strat_judge_cost = 0.0
             completed = 0
 
             print(f"\n=== Strategy: {strategy} (set={split}, tasks={len(tasks)}, cap=${eval_cap_usd:.2f}) ===")
+            if run_id is not None:
+                # Any exception before the final result marks this strategy failed.
+                pending.callback(database.finish_eval_run, run_id, "failed")
             for idx, task in enumerate(tasks, start=1):
                 if total_spent >= cap:
                     print(f"STOPPING: eval budget cap reached (${total_spent:.4f} >= ${eval_cap_usd:.4f})")
@@ -136,7 +140,6 @@ def run_eval(
                         source="eval",
                         force_tier=force_tier,
                         bypass_cache=True,
-                        check_daily_cap=False,
                     )
                 except Exception as exc:
                     elapsed_ms = round((time.perf_counter() - call_start) * 1000)
@@ -177,6 +180,8 @@ def run_eval(
                         time.sleep(delay_sec)
                     continue
 
+                if row["cost_usd"] is None:
+                    raise ValueError("Model usage missing, cannot enforce evaluation budget")
                 cost_usd = float(row["cost_usd"])
                 strat_cost += cost_usd
                 total_spent += Decimal(str(cost_usd))
@@ -236,14 +241,19 @@ def run_eval(
                 if delay_sec > 0 and idx < len(tasks):
                     time.sleep(delay_sec)
 
+            if run_id is not None:
+                status = "completed" if completed == len(tasks) else "failed"
+                database.finish_eval_run(run_id, status)
+                pending.pop_all()
+
             pass_rate = (passed_count / completed * 100.0) if completed else 0.0
             summaries.append({
                 "strategy": strategy,
                 "completed": completed,
                 "passed": passed_count,
                 "pass_rate_pct": round(pass_rate, 1),
-                "model_cost_usd": round(strat_cost, 6),
-                "judge_cost_usd": round(strat_judge_cost, 6),
+                "model_cost_usd": round(strat_cost, 8),
+                "judge_cost_usd": round(strat_judge_cost, 8),
             })
 
     print("\n--- Summary ---")
@@ -261,9 +271,6 @@ def run_eval(
 class _NullDB:
     def log_request(self, _row):
         pass
-
-    def create_eval_run(self, _cfg, _strat):
-        return None
 
     def log_eval_result(self, _row):
         pass

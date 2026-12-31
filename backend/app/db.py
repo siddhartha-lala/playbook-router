@@ -48,14 +48,37 @@ class Database:
             val = val[0] if val else 0.0
         return round(float(val or 0.0), 8)
 
-    def create_eval_run(self, config_version: str, strategy: str) -> int:
+    def reserve_live_budget(self, request_id: str, attempt: int, amount: float, cap: float) -> bool:
+        result = client().rpc("reserve_live_budget", {
+            "p_request_id": request_id, "p_attempt": attempt, "p_amount": amount, "p_cap": cap,
+        }).execute().data
+        if type(result) is not bool:
+            raise RuntimeError("Invalid reservation response")
+        return result
+
+    def finalize_live_budget(self, row: dict) -> None:
+        if client().rpc("finalize_live_budget", {"p_row": row}).execute().data is not True:
+            raise RuntimeError("Budget finalization failed")
+
+    def release_live_budget(self, request_id: str, attempt: int) -> None:
+        result = client().rpc("release_live_budget", {
+            "p_request_id": request_id, "p_attempt": attempt,
+        }).execute().data
+        if result is not True:
+            raise RuntimeError("Budget release failed")
+
+    def create_eval_run(self, config_version: str, strategy: str, expected_tasks: int) -> int:
         resp = (
             client()
             .table("eval_runs")
-            .insert({"config_version": config_version, "strategy": strategy})
+            .insert({"config_version": config_version, "strategy": strategy,
+                     "expected_tasks": expected_tasks, "status": "running"})
             .execute()
         )
         return int(resp.data[0]["id"])
+
+    def finish_eval_run(self, run_id: int, status: str) -> None:
+        client().table("eval_runs").update({"status": status}).eq("id", run_id).execute()
 
     def log_eval_result(self, row: dict) -> None:
         client().table("eval_results").insert(row).execute()
@@ -65,7 +88,7 @@ class Database:
         resp = (
             client()
             .table("cache")
-            .select("key,response,model,input_tokens,output_tokens,expires_at")
+            .select("key,response,model,input_tokens,output_tokens,expires_at,tier,finish_reason,config_version,created_at")
             .eq("key", key)
             .gt("expires_at", ref)
             .limit(1)
@@ -78,6 +101,7 @@ class Database:
 
     def fetch_live_requests(self, limit: int | None = None) -> list[dict]:
         columns = (
+            "request_id,attempt_number,is_final,provider,total_latency_ms,"
             "id,time,source,tier,model,response_model,reason,"
             "input_tokens,output_tokens,cost_usd,saved_by_routing_usd,"
             "saved_by_cache_usd,latency_ms,cache_hit,status,error"
@@ -89,6 +113,7 @@ class Database:
                 .select(columns)
                 .eq("source", "live")
                 .order("time", desc=True)
+                .order("id", desc=True)
                 .range(start, end)
             ),
             max_rows=limit,
@@ -99,7 +124,7 @@ class Database:
             lambda start, end: (
                 client()
                 .table("eval_runs")
-                .select("id,time,config_version,strategy")
+                .select("id,time,config_version,strategy,status,expected_tasks")
                 .order("id", desc=True)
                 .range(start, end)
             ),
