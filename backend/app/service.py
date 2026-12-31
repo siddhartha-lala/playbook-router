@@ -22,7 +22,7 @@ DEFAULT_DAILY_CAP_USD = 1.0
 MAX_RATE_LIMIT_RETRIES = 2
 MAX_RETRY_AFTER_SEC = 60.0
 DEFAULT_RETRY_AFTER_SEC = 10.0
-FLAGSHIP_MIN_MAX_TOKENS = 2048
+FLAGSHIP_DEFAULT_MAX_TOKENS = 2048
 
 
 class ModelCallFailed(Exception):
@@ -184,9 +184,7 @@ def run(
             }
             start = time.perf_counter()
             call_settings = dict(settings)
-            if current_tier == "flagship":
-                # Flagship thinking tokens count toward output, so guarantee headroom to avoid truncation.
-                call_settings["max_tokens"] = max(int(call_settings.get("max_tokens") or 0), FLAGSHIP_MIN_MAX_TOKENS)
+            call_settings.setdefault("max_tokens", FLAGSHIP_DEFAULT_MAX_TOKENS if current_tier == "flagship" else 1024)
             try:
                 completion = gateway.complete(current_model, messages, **call_settings)
                 answer = (completion.choices[0].message.content or "") if completion.choices else ""

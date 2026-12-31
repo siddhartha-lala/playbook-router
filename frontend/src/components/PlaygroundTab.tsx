@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { Check, Copy, Loader2, Plus, RotateCcw, SendHorizontal, Trash2 } from "lucide-react";
 import { ApiError, fmtMs, fmtTime, fmtUsd, sendRoute } from "../api";
@@ -82,8 +82,10 @@ export function PlaygroundTab({
   onSuccess: () => void;
   demo?: boolean;
 }) {
-  const [threads, setThreads] = useState<ChatThread[]>(loadThreads);
-  const [activeId, setActiveId] = useState<string | null>(() => loadThreads()[0]?.id ?? null);
+  const [threads, setThreads] = useState<ChatThread[]>(() => demo ? [] : loadThreads());
+  const [activeId, setActiveId] = useState<string | null>(() => threads[0]?.id ?? null);
+  const pending = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => pending.current?.abort(), []);
   const [draft, setDraft] = useState("");
   const [forceTier, setForceTier] = useState<"" | Tier>("");
   const [bypassCache, setBypassCache] = useState(false);
@@ -98,8 +100,8 @@ export function PlaygroundTab({
   const messages = activeThread?.messages ?? [];
 
   useEffect(() => {
-    saveThreads(threads);
-  }, [threads]);
+    if (!demo) saveThreads(threads);
+  }, [threads, demo]);
 
   useEffect(() => {
     const box = messagesContainerRef.current;
@@ -160,7 +162,9 @@ export function PlaygroundTab({
   async function sendMessage(textOverride?: string, historyOverride?: ChatMessage[]) {
     if (demo) return;
     const content = (textOverride ?? draft).trim();
-    if (!content || loading) return;
+    if (!content || loading || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
 
     const nowIso = new Date().toISOString();
     const userMsg: StoredChatMessage = {
@@ -211,7 +215,8 @@ export function PlaygroundTab({
         messages: apiMessages,
         force_tier: forceTier || null,
         bypass_cache: bypassCache,
-      });
+      }, controller.signal);
+      if (controller.signal.aborted) return;
       const replyMsg: StoredChatMessage = {
         id: makeId(),
         role: "assistant",
@@ -239,7 +244,8 @@ export function PlaygroundTab({
       );
       onSuccess();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
+      if (controller.signal.aborted) return;
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
         onUnauthorized();
         return;
       }
@@ -258,7 +264,8 @@ export function PlaygroundTab({
         ),
       );
     } finally {
-      setLoading(false);
+      pending.current = null;
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
 
@@ -278,7 +285,7 @@ export function PlaygroundTab({
             <Plus size={13} />
             New chat
           </button>
-          {threads.length > 0 && (
+          {!demo && threads.length > 0 && (
             <button
               type="button"
               className="btn btn-icon"
@@ -319,6 +326,7 @@ export function PlaygroundTab({
                   type="button"
                   className="btn btn-ghost"
                   style={{ padding: 2 }}
+                  disabled={demo}
                   aria-label="Delete chat"
                   onClick={(e) => {
                     e.stopPropagation();

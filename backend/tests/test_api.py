@@ -39,6 +39,7 @@ class FakeGateway:
 
     def complete(self, model, messages, **settings):
         self.calls += 1
+        self.settings = settings
         if self.fail:
             raise TimeoutError("secret prompt text")
         return ChatCompletion.model_validate({
@@ -81,6 +82,15 @@ def test_route_answers_and_logs(setup):
     assert result["saved_by_routing_usd"] > 0
     assert result["saved_by_cache_usd"] == 0.0
     assert db.rows[0]["source"] == "live"
+
+
+@pytest.mark.parametrize("path", ["/v1/route", "/v1/chat/completions"])
+def test_flagship_default_and_explicit_limit(setup, path):
+    client, _, gateway = setup
+    body = {"messages": [{"role": "user", "content": "Debug a Python bug"}]}
+    for overrides, expected in [({}, 2048), ({"max_tokens": 5}, 5)]:
+        assert client.post(path, json=body | overrides, headers=AUTH).status_code == 200
+        assert gateway.settings["max_tokens"] == expected
 
 
 def test_force_tier_supported(setup):

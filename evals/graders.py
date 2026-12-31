@@ -43,7 +43,7 @@ class OpenAICompatJudgeGateway:
     """Minimal OpenAI-compatible client wrapper matching Gateway.complete()."""
 
     def __init__(self, base_url: str, api_key: str, timeout: float = 60.0):
-        self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout)
+        self._client = OpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=0)
 
     def complete(self, model: str, messages: list[dict], **settings):
         return self._client.chat.completions.create(model=model, messages=messages, **settings)
@@ -98,10 +98,14 @@ def grade_exact(answer: str, check: dict[str, Any]) -> GradeResult:
 def parse_judge_json(text: str) -> tuple[bool, float, str]:
     raw = _strip_code_fence(text)
     data = json.loads(raw)
-    passed = bool(data.get("passed", False))
-    score = float(data.get("score", 1.0 if passed else 0.0))
-    reason = str(data.get("reason", ""))[:300]
-    return passed, score, reason
+    if not isinstance(data, dict) or type(data.get("passed")) is not bool:
+        raise ValueError("Judge must return a boolean passed field")
+    passed, score = data["passed"], data.get("score")
+    if type(score) not in (int, float) or score != int(passed):
+        raise ValueError("Judge score must be 0 or 1 and agree with passed")
+    if not isinstance(data.get("reason"), str):
+        raise ValueError("Judge must return a reason string")
+    return passed, float(score), data["reason"][:300]
 
 
 def grade_rubric(task: dict[str, Any], answer: str, judge_gateway) -> GradeResult:
@@ -125,17 +129,12 @@ def grade_rubric(task: dict[str, Any], answer: str, judge_gateway) -> GradeResul
     in_tok = usage.prompt_tokens if usage else None
     out_tok = costs.billable_output_tokens(usage)
     resp_model = completion.model or model
-    try:
-        j_cost = costs.estimate_cost_usd(resp_model, in_tok, out_tok)
-    except costs.UnknownModelPrice:
-        # Free external judge (e.g. NVIDIA NIM) has $0 cost.
-        j_cost = 0.0
+    if in_tok is None or out_tok is None:
+        raise ValueError("Judge usage missing, cannot calculate cost")
+    j_cost = costs.estimate_cost_usd(resp_model, in_tok, out_tok)
 
     content = (completion.choices[0].message.content or "") if completion.choices else ""
-    try:
-        passed, score, reason = parse_judge_json(content)
-    except Exception:
-        return GradeResult(False, 0.0, j_cost, "rubric", f"unparseable judge output: {content[:120]!r}")
+    passed, score, reason = parse_judge_json(content)
     return GradeResult(passed, score, j_cost, "rubric", reason)
 
 

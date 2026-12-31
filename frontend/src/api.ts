@@ -62,6 +62,7 @@ export function sendRoute(
     force_tier: Tier | null;
     bypass_cache: boolean;
   },
+  signal?: AbortSignal,
 ): Promise<RouteResponse> {
   const body: Record<string, unknown> = {
     messages: payload.messages,
@@ -71,6 +72,7 @@ export function sendRoute(
   if (payload.force_tier) body.force_tier = payload.force_tier;
   return request<RouteResponse>("/v1/route", key, {
     method: "POST",
+    signal,
     body: JSON.stringify(body),
   });
 }

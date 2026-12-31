@@ -112,7 +112,7 @@ def test_stats_endpoint_returns_model_catalog_and_version(client_and_db):
     res = client.get("/v1/stats", headers=AUTH)
     assert res.status_code == 200
     body = res.json()
-    assert body["config_version"] == "2.3.0"
+    assert body["config_version"] == "2.3.1"
     assert "budget" in body["models"]
     assert body["total_requests"] == 1
     assert body["saved_by_routing_usd"] == pytest.approx(0.00006)

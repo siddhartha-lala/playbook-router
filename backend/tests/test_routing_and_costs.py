@@ -239,7 +239,13 @@ def test_eval_source_disables_tier_fallback_on_5xx():
     assert calls == ["gemini-3.1-flash-lite", "gemini-3.1-flash-lite"]
 
 
-def test_flagship_raises_max_tokens_headroom():
+def test_cpp_debug_routes_to_flagship():
+    route = router.choose(_msg("Debug a C++ bug"))
+    assert (route.tier, route.rule_id) == ("flagship", "rule_2_code_debug")
+
+
+@pytest.mark.parametrize("settings,expected", [({}, 2048), ({"max_tokens": 5}, 5)])
+def test_flagship_token_allowance(settings, expected):
     db = MemDB()
     seen_settings = []
 
@@ -248,9 +254,9 @@ def test_flagship_raises_max_tokens_headroom():
             seen_settings.append((model, settings))
             return _completion(model=model)
 
-    service.run(_msg("Hello"), {"max_tokens": 512}, CaptureGateway(), db, source="live", force_tier="flagship")
+    service.run(_msg("Hello"), settings, CaptureGateway(), db, source="live", force_tier="flagship")
     assert seen_settings[0][0] == "nvidia/nemotron-3-ultra-550b-a55b"
-    assert seen_settings[0][1]["max_tokens"] >= service.FLAGSHIP_MIN_MAX_TOKENS
+    assert seen_settings[0][1]["max_tokens"] == expected
 
 
 def test_gateway_default_timeout_is_tightened(monkeypatch):

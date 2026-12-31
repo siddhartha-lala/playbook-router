@@ -68,7 +68,7 @@ class OpenAIRequest(ChatRequest):
 
 
 def _run(body: ChatRequest, gateway, db, *, force_tier: str | None = None, bypass_cache: bool = False):
-    settings = {"max_tokens": body.max_tokens}
+    settings = {"max_tokens": body.max_tokens} if "max_tokens" in body.model_fields_set else {}
     if body.temperature is not None:
         settings["temperature"] = body.temperature
     messages = [m.model_dump() for m in body.messages]

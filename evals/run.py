@@ -12,11 +12,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import pathlib
 import sys
 import time
 from datetime import datetime, timezone
+from decimal import Decimal
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BACKEND_DIR = ROOT / "backend"
@@ -75,6 +77,12 @@ def run_eval(
     if limit is not None:
         tasks = tasks[:limit]
 
+    if not tasks:
+        raise ValueError(f"No tasks selected for split {split!r}")
+    if not math.isfinite(eval_cap_usd) or eval_cap_usd < 0:
+        raise ValueError("Eval cap must be finite and nonnegative")
+    cap = Decimal(str(eval_cap_usd))
+
     cfg_version = str(router.load_routing_config().get("version", "2.0.0"))
     if dry_run:
         print(f"DRY RUN | set={split} | tasks={len(tasks)} | strategies={strategy_names} | config={cfg_version}")
@@ -95,11 +103,14 @@ def run_eval(
     out_path = RESULTS_DIR / f"{ts}_{split}.jsonl"
     print(f"Judge model: {graders.judge_model_id()} ({'external' if external_judge else 'same-provider'})")
 
-    total_spent = 0.0
+    total_spent = Decimal(0)
     summaries: list[dict] = []
 
     with out_path.open("w", encoding="utf-8") as fh:
         for strategy in strategy_names:
+            if total_spent >= cap:
+                print("STOPPING: eval budget cap reached")
+                break
             force_tier = STRATEGIES[strategy]
             run_id = database.create_eval_run(cfg_version, strategy) if save_db else None
             passed_count = 0
@@ -109,7 +120,7 @@ def run_eval(
 
             print(f"\n=== Strategy: {strategy} (set={split}, tasks={len(tasks)}, cap=${eval_cap_usd:.2f}) ===")
             for idx, task in enumerate(tasks, start=1):
-                if total_spent >= eval_cap_usd:
+                if total_spent >= cap:
                     print(f"STOPPING: eval budget cap reached (${total_spent:.4f} >= ${eval_cap_usd:.4f})")
                     break
 
@@ -166,20 +177,21 @@ def run_eval(
                         time.sleep(delay_sec)
                     continue
 
-                if delay_sec > 0 and not external_judge and task["check"]["type"] == "rubric":
-                    time.sleep(delay_sec)
-
-                try:
-                    grade = graders.grade_task(task, answer, judge_gw)
-                except Exception as exc:
-                    print(f"  [{idx:02d}/{len(tasks)}] {task['id']} GRADE FAILED: {type(exc).__name__}")
-                    grade = graders.GradeResult(False, 0.0, 0.0, task["check"]["type"], type(exc).__name__)
-
-                cost_usd = float(row.get("cost_usd") or 0.0)
-                judge_cost_usd = float(grade.judge_cost_usd)
+                cost_usd = float(row["cost_usd"])
                 strat_cost += cost_usd
+                total_spent += Decimal(str(cost_usd))
+                if task["check"]["type"] == "rubric":
+                    if total_spent >= cap:
+                        print(f"STOPPING: eval budget cap reached before judge for {task['id']} (ungraded)")
+                        break
+                    if delay_sec > 0 and not external_judge:
+                        time.sleep(delay_sec)
+
+                # Abort on grading errors before recording a verdict for this task.
+                grade = graders.grade_task(task, answer, judge_gw)
+                judge_cost_usd = float(grade.judge_cost_usd)
                 strat_judge_cost += judge_cost_usd
-                total_spent += cost_usd + judge_cost_usd
+                total_spent += Decimal(str(judge_cost_usd))
                 completed += 1
                 if grade.passed:
                     passed_count += 1

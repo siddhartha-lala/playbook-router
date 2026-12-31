@@ -1,7 +1,7 @@
 # Deterministic routing rules for Playbook Router.
 # Bump `version` whenever you change rules or thresholds (used in cache keys & eval_runs).
 # v2.3.0: Removed keywords copied from previous held-out tasks (t15, t17, t54, and t52).
-version: "2.3.0"
+version: "2.3.1"
 
 thresholds:
   # Input length (total chars across all messages) that escalates to flagship.
@@ -12,9 +12,10 @@ thresholds:
 # Rule 2a: Flagship when BOTH a code signal AND a debug/architecture word appear.
 code_signals:
   patterns:
+    - "\\bc\\+\\+(?!\\w)"
     - "```"
     - "`[^`]+`"
-    - "\\b(python|javascript|typescript|java|golang|rust|c\\+\\+|sql|bash|node\\.js|react|postgres|postgresql)\\b"
+    - "\\b(python|javascript|typescript|java|golang|rust|sql|bash|node\\.js|react|postgres|postgresql)\\b"
     - "\\b(traceback|stack\\s*trace|exception|segfault|nullpointer|syntaxerror|typeerror|keyerror|valueerror|deadlock|race\\s+condition)\\b"
     - "\\b(def |class |function |import |SELECT |UPDATE |INSERT |DELETE )\\b"
 

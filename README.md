@@ -96,9 +96,11 @@ Copy `.env.example` to `.env` and fill in values (never commit `.env`).
 
 ### Run
 
+Run these commands from the repository root with the virtual environment active. The development dependencies include `python-dotenv` so Uvicorn can load the local `.env` file.
+
 ```bash
 npm --prefix frontend run build
-uvicorn app.main:app --app-dir backend
+uvicorn app.main:app --app-dir backend --env-file .env
 ```
 
 Open `http://127.0.0.1:8000` and enter your `GATEWAY_KEY`. For Render deployment, see `render.yaml`. Set the GitHub Actions repository variable `APP_URL` to enable `.github/workflows/keepalive.yml` (pings `/health` every 3 days).
@@ -137,7 +139,7 @@ cd backend
 python -m pytest -v
 ```
 
-All 54 tests mock the model provider and database, so they cost nothing and make no network calls.
+The 74 tests use mocked providers and databases, so they cost nothing and make no external network calls.
 
 ## Limitations
 

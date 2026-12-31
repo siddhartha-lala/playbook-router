@@ -41,6 +41,9 @@ function ScrollSync() {
 export default function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const supabaseRef = useRef<SupabaseClient | null>(null);
+  const dashboardRequest = useRef(0);
+  const verifiedKey = useRef(false);
+  const signedOut = useRef(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [authConfig, setAuthConfig] = useState<AuthPublicConfig | null>(null);
   const [authToken, setAuthToken] = useState<string>(() => {
@@ -83,13 +86,11 @@ export default function App() {
   const toggleTheme = () => setTheme((prev) => (prev === "light" ? "dark" : "light"));
 
   const lockConsole = useCallback(async (message?: string, openLogin = false) => {
-    if (supabaseRef.current) {
-      try {
-        await supabaseRef.current.auth.signOut();
-      } catch {
-        // ignore signOut errors
-      }
-    }
+    dashboardRequest.current++;
+    signedOut.current = true;
+    verifiedKey.current = false;
+    setLoading(false);
+    setLoadError(null);
     setAuthToken("");
     setUserEmail(null);
     setAuthMode("key");
@@ -103,9 +104,18 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
+    if (supabaseRef.current) {
+      try {
+        await supabaseRef.current.auth.signOut();
+      } catch {
+        // Local state is already cleared.
+      }
+    }
   }, []);
 
   function enterDemoMode() {
+    dashboardRequest.current++;
+    setLoading(false);
     setShowLogin(false);
     setDemoMode(true);
     setAuthError(null);
@@ -119,7 +129,7 @@ export default function App() {
     let active = true;
     let unsubscribe: (() => void) | undefined;
 
-    void fetchAuthConfig().then(async (cfg) => {
+    void fetchAuthConfig().then((cfg) => {
       if (!active) return;
       setAuthConfig(cfg);
       if (!cfg.google_auth_enabled || !cfg.supabase_url || !cfg.supabase_anon_key) return;
@@ -127,17 +137,8 @@ export default function App() {
       const sb = createClient(cfg.supabase_url, cfg.supabase_anon_key);
       supabaseRef.current = sb;
 
-      const { data } = await sb.auth.getSession();
-      if (active && data.session?.access_token) {
-        setShowLogin(false);
-        setDemoMode(false);
-        setAuthMode("google");
-        setUserEmail(data.session.user.email ?? null);
-        setAuthToken(data.session.access_token);
-      }
-
       const sub = sb.auth.onAuthStateChange((_event, session) => {
-        if (!active) return;
+        if (!active || signedOut.current) return;
         if (session?.access_token) {
           setShowLogin(false);
           setDemoMode(false);
@@ -158,15 +159,18 @@ export default function App() {
   const loadAll = useCallback(
     async (token: string) => {
       if (!token) return false;
+      const request = ++dashboardRequest.current;
       setLoading(true);
       setLoadError(null);
       try {
         const [s, e] = await Promise.all([fetchStats(token), fetchEvals(token)]);
+        if (request !== dashboardRequest.current) return false;
         setStats(s);
         setEvals(e);
         setAuthError(null);
         return true;
       } catch (err) {
+        if (request !== dashboardRequest.current) return false;
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           const msg =
             err.status === 403
@@ -178,7 +182,7 @@ export default function App() {
         setLoadError(err instanceof Error ? err.message : "Failed to load dashboard data");
         return false;
       } finally {
-        setLoading(false);
+        if (request === dashboardRequest.current) setLoading(false);
       }
     },
     [lockConsole],
@@ -186,6 +190,10 @@ export default function App() {
 
   useEffect(() => {
     if (authToken && !demoMode) {
+      if (verifiedKey.current) {
+        verifiedKey.current = false;
+        return;
+      }
       void loadAll(authToken);
     }
   }, [authToken, demoMode, loadAll]);
@@ -247,6 +255,7 @@ export default function App() {
     setAuthError(null);
     const ok = await loadAll(trimmed);
     if (ok) {
+      verifiedKey.current = true;
       setShowLogin(false);
       setDemoMode(false);
       setAuthMode("key");
@@ -441,6 +450,7 @@ export default function App() {
             {tab === "evals" && evals && <EvalsTab evals={evals} theme={theme} />}
             {tab === "playground" && (
               <PlaygroundTab
+                key={demoMode ? "demo" : "live"}
                 gatewayKey={authToken}
                 demo={demoMode}
                 onUnauthorized={() => void lockConsole("Session rejected (401/403). Please sign in again.", true)}

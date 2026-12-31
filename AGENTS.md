@@ -1,24 +1,24 @@
 # Instructions for the coding agent
 
-You are continuing Playbook Router. The approved plan is below and is the source of truth.
+You are continuing Playbook Router. Follow the current status and rules here. The original build plan below provides historical context.
 
-**Where things stand:** Phase 1 code exists (API, auth, logging, migration, deploy config, 20 eval tasks) and its 10 tests pass with fake model and database. Ticked boxes are done. Nothing has been run against Arena or Supabase, and nothing is deployed. If the repository is empty, stop and ask me for `playbook-router.zip`.
+**Where things stand:** The repository includes the API, routing, cache, Supabase logging, evaluation runner, React dashboard and Render configuration. The README reports a live deployment. Gemini serves budget requests and NVIDIA NIM serves mid and flagship requests. There are 74 offline tests. A fresh held-out benchmark is pending. If the repository is empty, stop and ask me for `playbook-router.zip`.
 
 **Rules**
 1. Read the repository and `README.md` first. Do not rewrite working code.
 2. Do one phase at a time. Run its Verify step, tick its boxes, report what changed, then wait for my approval.
-3. Start with the unticked Phase 1 items. Guide me through the steps that need my accounts (`README.md`, "Go live").
-4. If reality contradicts the plan (for example, Arena returns no token counts), stop, propose a change and update the plan first.
+3. Start with the current approved work. Guide me through steps requiring my accounts using the README configuration and deployment instructions.
+4. If reality contradicts the plan, stop, propose a change and update the plan first.
 5. Never put secrets in code, logs, commits or chat. Keys go in `.env` or the host's settings.
 6. Ask before anything that spends money, deploys or deletes data.
 7. Run `cd backend && pytest` before reporting a phase as done. Tests must not call paid APIs.
-8. `evals/tasks.jsonl` has 11 tune and 9 held-out tasks. Add 19 tune and 21 held-out to reach 30 and 30. Never tune routing on held-out tasks.
+8. `evals/tasks.jsonl` has 60 tune and 0 held-out tasks. Reserve 30 fresh tasks for the next approved held-out benchmark. Never tune routing on held-out tasks.
 
 ---
 
 # Playbook Router: implementation and build plan
 
-Status: Approved (ready for Phase 1)
+The original Arena design, task counts and phase checkboxes below are historical. The current runner compares always-budget, always-flagship and router.
 
 ## Goal
 
